@@ -20,9 +20,12 @@ the RS-44 satellite pass and NCDXF beacons.*
 - The real client, not a rewrite. These patches apply to `openhamclock/hamclock` at
   [`e4c1b62`](https://github.com/openhamclock/hamclock/commit/e4c1b62ef545ce80326b4546e23521177238186d)
   (`main` on 27 November 2026) and build its existing `_WEB_ONLY` variant with Emscripten.
-- The change is small: **978 lines added and 6 changed across 16 files**, in twelve patches. All code
-  changes are inside `#if defined(__EMSCRIPTEN__)`, plus Makefile changes: a new `hamclock-wasm`
-  target, and `$(AR)`/`$(RANLIB)` in two sub-Makefiles (native builds still use `ar` and `ranlib`).
+- The change is small, in fourteen patches: **1,051 lines added and 9 changed across 17 files** of
+  HamClock's code and Makefiles, plus a new top-level `wasm/` folder (the page, `devserver.py`,
+  the launcher and a README; 1,460 lines in 5 files). All code changes are inside
+  `#if defined(__EMSCRIPTEN__)`. The Makefile gains `hamclock-wasm-<size>` targets and
+  `hamclock-wasm-all-with-launcher`, and two sub-Makefiles use `$(AR)`/`$(RANLIB)` (native builds
+  still use `ar` and `ranlib`).
   The native `hamclock-web-800x480` build has been checked with g++ after patching.
 - The backend protocol is unchanged. The client still sends its usual
   `GET /ham/HamClock/... HTTP/1.0` requests. They just travel as browser requests instead of over
@@ -101,7 +104,8 @@ relayed connection and anything it refuses, which is the place to look if a pane
   patch 0001 uses for HTTP.
 - `hamclock.worker.js`, only with Emscripten 3.1.51: a small startup script for each worker.
   From 3.1.58 that code is inside `hamclock.js`, and from 3.1.68 the file isn't generated.
-- `index.html` and `devserver.py`, copied from `web/`.
+- `index.html` and `devserver.py`, copied by `make` from HamClock's `wasm/` folder, which patch
+  0014 adds. That folder holds the same files as `web/` here; `build.sh` warns if they differ.
 
 Only `web/` is written by hand. The `hamclock.*` files are regenerated on every build;
 [docs/DESIGN.md](docs/DESIGN.md#what-the-build-produces) explains them. `build.sh` reuses object
@@ -319,7 +323,9 @@ hamclock-wasm/
 │   ├── 0009-Keep-HamClock-alive-when-requests-fail-in-Safari-and.patch
 │   ├── 0010-passwords.cpp-include-stdlib.h-for-exit-and-realloc.patch
 │   ├── 0011-ArduinoLib-zlib-hc-use-AR-and-RANLIB-instead-of-ar-a.patch
-│   └── 0012-Makefile-list-hamclock-wasm-in-make-help.patch
+│   ├── 0012-Makefile-list-hamclock-wasm-in-make-help.patch
+│   ├── 0013-Makefile-one-hamclock-wasm-target-per-size-using-Ems.patch
+│   └── 0014-wasm-the-page-its-server-and-the-launcher-hamclock-w.patch
 ├── web/
 │   ├── index.html              host page: canvas, input, links, storage, configuration
 │   ├── devserver.py            local server: COOP/COEP headers, /ohb and /xhttp proxies, /tcp relay,
@@ -342,7 +348,7 @@ hamclock-wasm/
 | 0001 | `ArduinoLib/WiFiClient.{h,cpp}` | HTTP through the Emscripten Fetch API: request collection, synchronous `emscripten_fetch()`, response rebuilding, curl-pipe URLs, `HC_BACKEND_BASE` redirect, `X-HamClock-UA` |
 | 0002 | `ESP8266WiFi.cpp`, `Arduino.cpp`, `setup.cpp`, `ESPHamClock.cpp` | Platform stubs: WiFi status, local IP, OS time instead of NTP, loop pacing without `getrusage()`, status-line text |
 | 0003 | `Adafruit_RA8875.{h,cpp}`, new `wasm_glue.cpp` | Framebuffer access and frame counter for the page; lock-free input queue and input thread |
-| 0004 | `Makefile` | `hamclock-wasm` target with `WASM_SIZE`; builds with `NO_UPGRADE`, `NO_SYSTEM_CONTROLS` and `NO_HAMCLOCK_CONTROLS`; automatic clean when the size or those defines change |
+| 0004 | `Makefile` | `hamclock-wasm` target with `WASM_SIZE`; builds with `NO_UPGRADE`, `NO_SYSTEM_CONTROLS` and `NO_HAMCLOCK_CONTROLS`; automatic clean when the size or those defines change (0013 makes it one target per size) |
 | 0005 | `qrz.cpp`, `liveweb.cpp`, `HamClock.h`, `wasm_glue.cpp` | `openURL()` always stages URLs as for Live Web; the input thread passes them to the page through a lock-free slot |
 | 0006 | `ESPHamClock.cpp`, `HamClock.h`, `wasm_glue.cpp` | `doReboot()` asks the page to save settings and reload, carrying `-K`/`-0` to the next start |
 | 0007 | `ArduinoLib/WiFiClient.{h,cpp}` | curl commands keep their `-A` and `-H` headers (the hams.at API key); third-party https goes through the page's `/xhttp/` proxy |
@@ -350,7 +356,9 @@ hamclock-wasm/
 | 0009 | `ArduinoLib/WiFiClient.cpp` | Keeps HamClock from aborting in Safari and Firefox when requests fail, as they all do while `devserver.py` is stopped (an Emscripten keepalive-counter quirk; see DESIGN.md) |
 | 0010 | `ArduinoLib/passwords.cpp` | Includes `<stdlib.h>` for `exit()` and `realloc()`, which the C++ library in Emscripten 7.0 and later no longer pulls in indirectly. The only change Emscripten 7.0.1 needs to compile HamClock |
 | 0011 | `ArduinoLib/Makefile`, `zlib-hc/Makefile` | Use `$(AR)` and `$(RANLIB)` (default `ar` and `ranlib`) so `AR=emar RANLIB=emranlib` reaches the sub-libraries; the system `ar` can't index wasm objects |
-| 0012 | `Makefile` | Lists `hamclock-wasm` and `WASM_SIZE` in `make help`, and corrects the target's comment about its output files |
+| 0012 | `Makefile` | Lists `hamclock-wasm` and `WASM_SIZE` in `make help`, and corrects the target's comment about its output files (0013 updates both for the per-size targets) |
+| 0013 | `Makefile`, `.gitignore` | One target per size, `hamclock-wasm-800x480` to `-3200x1920` (`hamclock-wasm` = 800x480), output in `wasm-build/<size>/`. Uses em++, emcc, emar and emranlib by itself and passes them to the sub-libraries; stops at once if Emscripten isn't set up; cleans when the size, defines or compiler change, and before a native build that follows a browser one |
+| 0014 | new `wasm/`, `Makefile` | `wasm/` with `index.html`, `devserver.py`, `launcher.py` and a README. Each size's output gets the page and server, so it runs as built. `hamclock-wasm-all-with-launcher` builds all four sizes in turn, strips them with `wasm-opt`, and adds the launcher |
 
 To read them as commits rather than patch files:
 `git am patches/*.patch` on a branch at `e4c1b62`.
@@ -358,7 +366,8 @@ To read them as commits rather than patch files:
 ## Questions for HamClock and OHB developers
 
 1. **Upstream?** Would the openhamclock maintainers take these patches? Everything is guarded by
-   `__EMSCRIPTEN__`. If so, `web/` would naturally become `ESPHamClock/wasm/`.
+   `__EMSCRIPTEN__`. Patch 0014 proposes a top-level `wasm/` folder for the page, server and
+   launcher, next to `android/` and `vega/`.
 2. **Hosting.** The cleanest deployment is OHB serving this page from its own domain: there's
    no CORS, and per-IP rate limits and IP geolocation still see the real user.
    [docs/OHB-BACKEND.md](docs/OHB-BACKEND.md) compares the options, with NGINX sketches.

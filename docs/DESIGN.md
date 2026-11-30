@@ -562,7 +562,7 @@ LLVM 23.1.6 rather than the snapshot that the 6.0.3 SDK ships, and Chromium only
 
 ## Sizes
 
-`WASM_SIZE` maps to the same `-D_CLOCK_WxH` defines as the native targets. App coordinates stay
+`hamclock-wasm-<size>` maps to the same `-D_CLOCK_WxH` defines as the native targets. App coordinates stay
 800×480; only the framebuffer and the fonts scale. Larger builds request larger maps (for
 example `map-D-2640x1320-*.bmp.z` at 3200x1920), which OHB provides.
 

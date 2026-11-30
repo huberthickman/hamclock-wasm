@@ -61,15 +61,21 @@ if [ "$(cat "$ROOT/build/.patch-sum" 2>/dev/null)" != "$BUILD_SUM" ]; then
     echo "$BUILD_SUM" > "$ROOT/build/.patch-sum"
 fi
 
-make -C "$SRC/ESPHamClock" -j"$JOBS" hamclock-wasm WASM_SIZE="$SIZE" \
-    CXX=em++ CC=emcc AR=emar RANLIB=emranlib
+# the per-size target picks Emscripten's tools itself and copies the page and devserver.py
+make -C "$SRC/ESPHamClock" -j"$JOBS" "hamclock-wasm-$SIZE"
 
 # collect everything servable
 rm -rf "$OUT"
 mkdir -p "$OUT"
-cp "$SRC"/ESPHamClock/wasm/hamclock.* "$OUT"/
-cp "$ROOT"/web/index.html "$ROOT"/web/devserver.py "$OUT"/
-cp "$ROOT"/web/launcher.py "$ROOT"/dist/
+cp "$SRC/ESPHamClock/wasm-build/$SIZE"/* "$OUT"/
+cp "$SRC"/wasm/launcher.py "$ROOT"/dist/
+
+# the page, server and launcher come from patch 0014 (HamClock's wasm/ folder); web/ is the copy
+# edited here, so say if the two have drifted apart
+for f in index.html devserver.py launcher.py; do
+    cmp -s "$ROOT/web/$f" "$SRC/wasm/$f" ||
+        echo "NOTE: web/$f differs from wasm/$f in patch 0014; the build used patch 0014's" >&2
+done
 if [ "${STRIP:-0}" = 1 ]; then
     "$WASM_OPT" --enable-threads --enable-bulk-memory --enable-mutable-globals --enable-sign-ext \
         --strip-debug -O2 "$OUT/hamclock.wasm" -o "$OUT/hamclock.wasm"

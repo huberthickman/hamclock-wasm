@@ -1,0 +1,1924 @@
+From cf8e651e7b7d1de7b1e99442ebea8f0492e8c3ef Mon Sep 17 00:00:00 2001
+From: Hubert Hickman <hubert.hickman@gmail.com>
+Date: Sun, 29 Nov 2026 21:50:50 -0600
+Subject: [PATCH 14/14] wasm/: the page, its server and the launcher;
+ hamclock-wasm-all-with-launcher
+
+The browser build needs a host page and a server that sends the headers
+SharedArrayBuffer requires. Until now those lived only in the
+hamclock-wasm project; this adds them in a top-level wasm/ folder, next
+to android/ and vega/:
+
+- index.html: the page (canvas, input, links, saved settings, notices)
+- devserver.py: local server, standard library only: COOP/COEP headers,
+  the backend proxy and the TCP relay for HamAlert, DX clusters, APRS-IS
+- launcher.py: optional tkinter window to choose a size and a backend
+- README.md: building and running
+
+Each hamclock-wasm-<size> target now copies index.html and devserver.py
+into wasm-build/<size>/, so every build can be run as it is.
+
+hamclock-wasm-all-with-launcher builds the four sizes in turn (they
+share object files, so never in parallel; each still compiles with -j),
+strips their debug info with Binaryen's wasm-opt (about 9 MB to 2 MB
+each), and adds launcher.py to wasm-build/. wasm-opt comes with emsdk
+but isn't on the PATH, so make asks em-config where it is, and stops
+before building if it can't be found.
+
+The launcher also looks in ../ESPHamClock/wasm-build/, so
+"python3 wasm/launcher.py" works straight after building.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ESPHamClock/Makefile                      |  37 +-
+ wasm/README.md                            |  40 ++
+ wasm/__pycache__/launcher.cpython-312.pyc | Bin 0 -> 34984 bytes
+ wasm/devserver.py                         | 496 ++++++++++++++++++++++
+ wasm/index.html                           | 461 ++++++++++++++++++++
+ wasm/launcher.py                          | 463 ++++++++++++++++++++
+ 6 files changed, 1493 insertions(+), 4 deletions(-)
+ create mode 100644 wasm/README.md
+ create mode 100644 wasm/__pycache__/launcher.cpython-312.pyc
+ create mode 100644 wasm/devserver.py
+ create mode 100644 wasm/index.html
+ create mode 100755 wasm/launcher.py
+
+diff --git a/ESPHamClock/Makefile b/ESPHamClock/Makefile
+index 752221e..bd50a72 100644
+--- a/ESPHamClock/Makefile
++++ b/ESPHamClock/Makefile
+@@ -232,6 +232,8 @@ help:
+ 	@printf "    hamclock-wasm-1600x960    web browser (WebAssembly), larger\n"
+ 	@printf "    hamclock-wasm-2400x1440   web browser (WebAssembly), larger yet\n"
+ 	@printf "    hamclock-wasm-3200x1920   web browser (WebAssembly), huge\n"
++	@printf "    hamclock-wasm-all-with-launcher\n"
++	@printf "                              all four browser sizes, stripped, with ../wasm/launcher.py\n"
+ 	@printf "                              (these need Emscripten: source emsdk_env.sh first)\n"
+ 	@printf "\n";
+ 	@printf "Optional command line variables which may be set before the desired target:\n"
+@@ -369,8 +371,10 @@ install:
+ #   make hamclock-wasm-800x480   (AKA hamclock-wasm), hamclock-wasm-1600x960, -2400x1440, -3200x1920
+ # They need Emscripten (https://emscripten.org): run "source <emsdk>/emsdk_env.sh" first. These
+ # targets then use em++, emcc, emar and emranlib by themselves, here and in the supporting libs.
+-# Output is wasm-build/<size>/hamclock.js and hamclock.wasm. They need a host page (index.html)
+-# and must be served with COOP/COEP headers so SharedArrayBuffer works.
++# Output is wasm-build/<size>/: hamclock.js and hamclock.wasm, plus the page (index.html) and the
++# server that runs it (devserver.py) from ../wasm/. Run "python3 wasm-build/<size>/devserver.py"
++# and open http://localhost:8000/. hamclock-wasm-all-with-launcher builds all four sizes in turn,
++# strips their debug info (about 9 MB down to 2), and adds ../wasm/launcher.py to wasm-build/.
+ # Only one size can be built at a time: all sizes share the object files, so building a different
+ # size, or with a different compiler, cleans first.
+ # PROXY_TO_PTHREAD runs all of HamClock in a Web Worker so its blocking network reads work.
+@@ -429,14 +433,39 @@ ifeq ($(filter hamclock-wasm hamclock-wasm-% clean clobber help,$(MAKECMDGOALS))
+ endif
+ endif
+ 
+-.PHONY: hamclock-wasm $(WASM_TARGETS)
++# stripping needs Binaryen's wasm-opt, which emsdk has but doesn't put on the PATH: ask Emscripten
++# where it is, and check now rather than after four builds
++ifneq ($(filter hamclock-wasm-all-with-launcher,$(MAKECMDGOALS)),)
++    WASM_OPT := $(shell command -v wasm-opt 2>/dev/null)
++    ifeq ($(WASM_OPT),)
++        WASM_OPT := $(shell em-config BINARYEN_ROOT 2>/dev/null)/bin/wasm-opt
++    endif
++    ifeq ($(wildcard $(WASM_OPT)),)
++        $(error wasm-opt not found: it comes with Emscripten, in emsdk's upstream/bin)
++    endif
++endif
++WASM_OPT_FLAGS = --enable-threads --enable-bulk-memory --enable-mutable-globals --enable-sign-ext \
++	--strip-debug -O2
++
++.PHONY: hamclock-wasm $(WASM_TARGETS) hamclock-wasm-all-with-launcher
+ hamclock-wasm: hamclock-wasm-800x480
+ 
+ $(WASM_TARGETS): CXXFLAGS+=$(WASM_DEFINES)
+ $(WASM_TARGETS): $(OBJS) wasm_glue.o hclibs
+ 	mkdir -p $(WASM_OUT)/$(WASM_SIZE)
+ 	$(CXX) $(LDXXFLAGS) $(OBJS) wasm_glue.o -o $(WASM_OUT)/$(WASM_SIZE)/hamclock.js $(LIBS) $(WASM_LDFLAGS)
+-	@echo "built $(WASM_OUT)/$(WASM_SIZE)/hamclock.js and hamclock.wasm"
++	cp ../wasm/index.html ../wasm/devserver.py $(WASM_OUT)/$(WASM_SIZE)/
++	@echo "built $(WASM_OUT)/$(WASM_SIZE)/: run python3 $(WASM_OUT)/$(WASM_SIZE)/devserver.py"
++
++# one size at a time (they share the object files); each make cleans when the size changes
++hamclock-wasm-all-with-launcher:
++	@set -e; for size in $(WASM_SIZES); do \
++	    $(MAKE) --no-print-directory hamclock-wasm-$$size; \
++	    echo "stripping $(WASM_OUT)/$$size/hamclock.wasm"; \
++	    "$(WASM_OPT)" $(WASM_OPT_FLAGS) $(WASM_OUT)/$$size/hamclock.wasm -o $(WASM_OUT)/$$size/hamclock.wasm; \
++	done
++	cp ../wasm/launcher.py $(WASM_OUT)/
++	@echo "built all sizes in $(WASM_OUT)/: run python3 $(WASM_OUT)/launcher.py"
+ 
+ clean clobber:
+ 	$(MAKE) -C ArduinoLib clean
+diff --git a/wasm/README.md b/wasm/README.md
+new file mode 100644
+index 0000000..be93d8c
+--- /dev/null
++++ b/wasm/README.md
+@@ -0,0 +1,40 @@
++# HamClock in a web browser (WebAssembly)
++
++The same HamClock client, compiled with [Emscripten](https://emscripten.org) and drawn into a
++canvas on a web page. This folder holds the parts that aren't C++:
++
++| File | What it is |
++|---|---|
++| `index.html` | The page: canvas, mouse and keyboard, links, saved settings, status notices |
++| `devserver.py` | A small local server (Python standard library only): the headers browsers need for HamClock's threads, a proxy to the backend, and a relay for the TCP connections browsers can't make (HamAlert, DX clusters, APRS-IS) |
++| `launcher.py` | An optional window (Python with tkinter) to choose a size and a backend, start and stop HamClock, and see its output |
++
++## Build
++
++Install Emscripten (6.0.3 is the tested version), then from `ESPHamClock/`:
++
++```sh
++source ~/emsdk/emsdk_env.sh
++make hamclock-wasm-800x480                 # or -1600x960, -2400x1440, -3200x1920
++make hamclock-wasm-all-with-launcher       # all four sizes, stripped, plus launcher.py
++```
++
++Each size goes to `ESPHamClock/wasm-build/<size>/` with `index.html` and `devserver.py`. Building a
++different size cleans first, because all sizes share the object files.
++
++## Run
++
++```sh
++python3 ESPHamClock/wasm-build/800x480/devserver.py      # then open http://localhost:8000/
++python3 wasm/launcher.py                                  # or use the launcher (Windows: py)
++```
++
++`devserver.py` listens only on 127.0.0.1 unless told otherwise. `python3 devserver.py --help` lists
++its options, such as `--backend-url` for another backend.
++
++## Not available in a browser
++
++UDP (WSJT-X spots), the RESTful API and Live Web servers, I2C/GPIO sensors, and upgrading,
++rebooting or shutting down the computer. Restart reloads the page.
++
++More detail, design notes and test builds: https://github.com/huberthickman/hamclock-wasm
+diff --git a/wasm/__pycache__/launcher.cpython-312.pyc b/wasm/__pycache__/launcher.cpython-312.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..77793ee9f938fc72c592eb8d2113035ab0093073
+GIT binary patch
+literal 34984
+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
+LX9uZ<L-hX-o6z1X
+
+literal 0
+HcmV?d00001
+
+diff --git a/wasm/devserver.py b/wasm/devserver.py
+new file mode 100644
+index 0000000..6420148
+--- /dev/null
++++ b/wasm/devserver.py
+@@ -0,0 +1,496 @@
++#!/usr/bin/env python3
++"""Development server for the HamClock WebAssembly build.
++
++  python3 devserver.py [--port 8000] [--bind 127.0.0.1]
++                       [--backend-url URL | --backend-dir DIR]
++                       [--xhttp-allow HOST ...] [--no-xhttp] [--allow-host NAME:PORT ...]
++                       [--tcp-allow HOST:PORT ...] [--no-tcp]
++
++Serves this directory with the cross-origin isolation headers that SharedArrayBuffer (and so
++HamClock's threads) require, plus five same-origin routes for the page:
++
++/ohb/...    HamClock's backend. --backend-url proxies to a real backend (default
++            http://ohb.hamclock.app), turning X-HamClock-UA back into User-Agent so the backend's
++            statistics still work. --backend-dir serves static files instead (a mock or local tree).
++
++/xhttp/HOST/PATH
++            https://HOST/PATH for third-party APIs HamClock fetches that don't allow cross-origin
++            requests: by default only hams.at and meshtastic.liamcottle.net (add more with
++            --xhttp-allow). The Authorization header, which carries a hams.at API key, is passed
++            on; X-HamClock-UA becomes User-Agent. Only this page can use it: requests must carry
++            X-HamClock-Proxy, which other websites can't send without the browser asking first,
++            and their Host must be this server (--allow-host adds names), which defeats DNS
++            rebinding. Nothing about the request is logged except host, path and status.
++
++/tcp/...    a relay for the TCP connections browsers can't make: HamAlert, DX clusters and
++            APRS-IS. The page opens a connection with POST /tcp/open, writes with POST /tcp/send,
++            and one GET /tcp/poll at a time collects what has arrived on all its connections.
++            Connections go to public addresses on port 23 or 1024 and up; --tcp-allow adds others,
++            such as rigctld on this machine. Same page-only checks as /xhttp. Connections close
++            when the page stops polling for a minute (it was closed or reloaded). Only host, port,
++            byte counts and why a connection ended are logged, never what was sent, so logins
++            and passwords stay out of the log.
++
++/events     a Server-Sent Events stream each open page keeps connected, so the page can tell
++            when this server has stopped and say so. On Ctrl-C or SIGTERM the server sends each
++            page a "stopped" event before it exits; if it vanishes without one, the page notices
++            the connection drop instead. The log notes pages connecting and disconnecting. On
++            connecting, a page is told which hamclock.wasm this server has (so a tab left open
++            across a size change reloads itself) and whether to send HamClock's output to /log.
++
++/log        with --show-hamclock-log, the page sends what HamClock prints and it appears here
++            prefixed "HC: ", as the native HamClock's output would. The launcher uses this.
++
++Listens on 127.0.0.1 only unless --bind says otherwise. Browsers only run the page from
++localhost or over HTTPS anyway, so other machines can't use a plain-HTTP server like this one.
++"""
++import argparse, http.server, ipaddress, json, os, re, select, signal, socket, sys, threading, time, \
++    urllib.parse, urllib.request, urllib.error
++
++ap = argparse.ArgumentParser(description='HamClock WebAssembly development server')
++ap.add_argument('--port', type=int, default=8000)
++ap.add_argument('--bind', default='127.0.0.1', help='address to listen on (default 127.0.0.1)')
++ap.add_argument('--backend-dir', help='serve /ohb from this directory instead of proxying')
++ap.add_argument('--backend-url', help='backend to proxy /ohb to (default http://ohb.hamclock.app)')
++ap.add_argument('--xhttp-allow', action='append', default=[], metavar='HOST',
++                help='also allow /xhttp/HOST/... (default: hams.at, meshtastic.liamcottle.net)')
++ap.add_argument('--no-xhttp', action='store_true', help='turn the /xhttp/ proxy off')
++ap.add_argument('--xhttp-upstream', action='append', default=[], metavar='HOST=URL',
++                help='send /xhttp/HOST/... to URL instead of https://HOST (testing, mirrors)')
++ap.add_argument('--allow-host', action='append', default=[], metavar='NAME:PORT',
++                help='extra Host header values to accept on /xhttp/ and /tcp/, eg when using --bind')
++ap.add_argument('--tcp-allow', action='append', default=[], metavar='HOST:PORT',
++                help='also let /tcp/ reach HOST:PORT, even a private address or port under 1024')
++ap.add_argument('--no-tcp', action='store_true', help='turn the /tcp/ relay off')
++ap.add_argument('--tcp-upstream', action='append', default=[], metavar='HOST:PORT=ADDR:PORT',
++                help='connect /tcp/ requests for HOST:PORT to ADDR:PORT instead (testing)')
++ap.add_argument('--show-hamclock-log', action='store_true',
++                help="print HamClock's own output, sent by the page, prefixed HC:")
++ap.add_argument('--exit-on-stdin-close', action='store_true',
++                help='stop cleanly when standard input closes (for a launcher running this)')
++args = ap.parse_args()
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++XHTTP_HOSTS = set() if args.no_xhttp else \
++    {'hams.at', 'meshtastic.liamcottle.net'} | {h.lower() for h in args.xhttp_allow}
++XHTTP_UPSTREAM = dict(u.split('=', 1) for u in args.xhttp_upstream)
++OUR_HOSTS = {f'{n}:{args.port}' for n in ('localhost', '127.0.0.1', '[::1]')} | set(args.allow_host)
++TCP_ALLOW = {a.lower() for a in args.tcp_allow}
++TCP_UPSTREAM = {k.lower(): v for k, v in (u.split('=', 1) for u in args.tcp_upstream)}
++
++
++def fetch(url, headers):
++    """GET url, return (status, headers, body); upstream HTTP errors are passed through."""
++    try:
++        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
++            return r.status, r.headers, r.read()
++    except urllib.error.HTTPError as e:
++        return e.code, e.headers, e.read()
++
++
++# ------------------------------------------------------------------------------------------------
++# TCP relay
++
++TCP_MAX_PER_PAGE = 8                # open connections one page may have
++TCP_MAX_UNREAD = 1 << 20            # bytes held for a page before giving up on the connection
++TCP_PAGE_GONE = 60                  # seconds without a poll before a page's connections close
++TCP_POLL_MAX = 25                   # longest a poll waits for data, seconds
++
++tcp_cond = threading.Condition()    # guards everything below; notified when data or EOF arrives
++tcp_conns = {}                      # id -> TCPConn
++tcp_seen = {}                       # page session id -> time of its last poll or open
++tcp_next_id = 1
++
++
++def ago(t0):
++    s = int(time.time() - t0)
++    return f'{s // 3600}h{s // 60 % 60:02d}m' if s >= 3600 else f'{s // 60}m{s % 60:02d}s'
++
++
++class TCPConn:
++    def __init__(self, cid, sid, sock, name):
++        self.id, self.sid, self.sock, self.name = cid, sid, sock, name
++        self.buf = bytearray()
++        self.eof = False            # no more data will arrive
++        self.done = False           # logged and forgotten
++        self.t0 = time.time()
++        self.n_in = self.n_out = 0
++
++    def finish(self, why):
++        """close and log once; caller holds tcp_cond"""
++        if self.done:
++            return
++        self.done = self.eof = True
++        try:
++            self.sock.shutdown(socket.SHUT_RDWR)
++        except OSError:
++            pass
++        self.sock.close()
++        sys.stderr.write(f'TCP #{self.id} {self.name} {why} after {ago(self.t0)}, '
++                         f'{self.n_in} bytes in, {self.n_out} out\n')
++        tcp_cond.notify_all()
++
++    def reader(self):
++        why = 'closed by server'
++        while True:
++            try:
++                data = self.sock.recv(65536)
++            except OSError as e:
++                why = f'lost: {e.strerror or e}'
++                data = b''
++            with tcp_cond:
++                if self.done:
++                    return
++                if not data:
++                    break
++                self.buf += data
++                self.n_in += len(data)
++                if len(self.buf) > TCP_MAX_UNREAD:
++                    why = 'closed: page stopped reading'
++                    break
++                tcp_cond.notify_all()
++        with tcp_cond:
++            self.finish(why)    # the page's next poll gets what's left in buf, then the EOF
++
++
++def tcp_reaper():
++    while True:
++        time.sleep(10)
++        now = time.time()
++        with tcp_cond:
++            for c in list(tcp_conns.values()):
++                if now - tcp_seen.get(c.sid, c.t0) > TCP_PAGE_GONE:
++                    c.finish('closed: page went away')
++                    del tcp_conns[c.id]
++
++
++def tcp_destination(host, port):
++    """return ((family, sockaddr), None) where host:port may go, else (None, why)"""
++    key = f'{host}:{port}'
++    if key in TCP_UPSTREAM:
++        a, _, p = TCP_UPSTREAM[key].rpartition(':')
++        return (socket.AF_INET6 if ':' in a else socket.AF_INET, (a.strip('[]'), int(p))), None
++    if not re.fullmatch(r'[a-z0-9.-]{1,253}|\[[0-9a-f:.]+\]', host) or not 0 < port < 65536:
++        return None, 'bad host or port'
++    allowed = key in TCP_ALLOW
++    if port < 1024 and port != 23 and not allowed:
++        return None, f'port {port} is not allowed (see --tcp-allow)'
++    try:
++        infos = socket.getaddrinfo(host.strip('[]'), port, type=socket.SOCK_STREAM)
++    except OSError:
++        return None, f'{host} not found'
++    for fam, _, _, _, sa in infos:
++        # connect to the address checked here, so DNS can't switch it to a private one later
++        if allowed or ipaddress.ip_address(sa[0].split('%')[0]).is_global:
++            return (fam, sa), None
++    return None, f'{host} is a private or local address (see --tcp-allow)'
++
++
++if not args.no_tcp:
++    threading.Thread(target=tcp_reaper, daemon=True).start()
++
++
++def build_id():
++    """identifies the hamclock.wasm being served, so a tab left open across a change reloads"""
++    try:
++        st = os.stat(os.path.join(HERE, 'hamclock.wasm'))
++        return f'{st.st_size}-{st.st_mtime_ns}'
++    except OSError:
++        return ''
++
++
++# pages connected to /events, and set once this server is stopping
++events_lock = threading.Lock()
++events_open = 0
++stopping = threading.Event()
++
++class Handler(http.server.SimpleHTTPRequestHandler):
++    def __init__(self, *a, **kw):
++        super().__init__(*a, directory=HERE, **kw)
++
++    def end_headers(self):
++        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
++        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
++        self.send_header('Cache-Control', 'no-store')
++        super().end_headers()
++
++    def log_request(self, code='-', size='-'):
++        # the TCP, PAGE and HC lines say more, and polls would fill the log every 20 seconds
++        quiet = self.path.startswith('/tcp/') or self.path in ('/events', '/log')
++        if not (quiet and str(code).startswith('2')):
++            super().log_request(code, size)
++
++    def guess_type(self, path):
++        return 'application/wasm' if path.endswith('.wasm') else super().guess_type(path)
++
++    def do_OPTIONS(self):
++        # a preflight means another website is trying to use the proxies: never allow it
++        self.send_error(403, 'cross-origin requests are not allowed')
++
++    def do_GET(self):
++        if self.path == '/events':
++            return self.events()
++        if self.path.startswith('/ohb/'):
++            return self.backend(self.path[len('/ohb'):])
++        if self.path.startswith('/xhttp/'):
++            return self.xhttp(self.path[len('/xhttp/'):])
++        if self.path.startswith('/tcp/'):
++            return self.tcp('GET')
++        return super().do_GET()
++
++    def do_POST(self):
++        if self.path.startswith('/tcp/'):
++            return self.tcp('POST')
++        if self.path == '/log':
++            return self.page_log()
++        self.send_error(405)
++
++    def reply(self, status, hdrs, data):
++        self.send_response(status)
++        for k in ('Content-Type', 'Last-Modified'):
++            if hdrs is not None and hdrs.get(k):
++                self.send_header(k, hdrs[k])
++        self.send_header('Content-Length', str(len(data)))
++        self.end_headers()
++        self.wfile.write(data)
++
++    def backend(self, sub):
++        ua = self.headers.get('X-HamClock-UA', '')
++        sys.stderr.write(f'BACKEND {sub}  ua={"yes" if ua else "no"}\n')
++        if args.backend_dir:
++            fn = os.path.normpath(os.path.join(args.backend_dir, sub.split('?')[0].lstrip('/')))
++            if fn.startswith(os.path.abspath(args.backend_dir)) and os.path.isfile(fn):
++                with open(fn, 'rb') as f:
++                    return self.reply(200, {'Content-Type': 'application/octet-stream'}, f.read())
++            return self.send_error(404)
++        headers = {'User-Agent': ua or 'HamClock-wasm'}
++        if self.headers.get('If-Modified-Since'):
++            headers['If-Modified-Since'] = self.headers['If-Modified-Since']
++        try:
++            self.reply(*fetch((args.backend_url or 'http://ohb.hamclock.app').rstrip('/') + sub, headers))
++        except Exception as e:
++            self.send_error(502, str(e))
++
++    def not_our_page(self):
++        """why this request may not use the proxies, or None if it comes from our page"""
++        if not self.headers.get('X-HamClock-Proxy'):
++            return 'missing X-HamClock-Proxy'
++        if self.headers.get('Host', '') not in OUR_HOSTS:
++            return f'Host {self.headers.get("Host")!r} is not this server (see --allow-host)'
++        if self.headers.get('Origin') and self.headers['Origin'] != 'http://' + self.headers['Host']:
++            return 'cross-origin request'
++        if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
++            return 'cross-site request'
++        return None
++
++    def text(self, status, msg, data=None):
++        body = data if data is not None else (msg + '\n').encode()
++        self.send_response(status, msg if data is None else None)
++        self.send_header('Content-Type', 'application/octet-stream' if data is not None else 'text/plain')
++        self.send_header('Content-Length', str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++    def xhttp(self, hostpath):
++        # only this page may use the proxy
++        why = self.not_our_page()
++        host, _, rest = hostpath.partition('/')
++        host = host.lower()
++        if not why and host not in XHTTP_HOSTS:
++            why = f'{host} is not allowed (see --xhttp-allow)'
++        if why:
++            sys.stderr.write(f'XHTTP refused {host or "?"}: {why}\n')
++            return self.send_error(403, why)
++
++        headers = {'User-Agent': self.headers.get('X-HamClock-UA') or 'HamClock-wasm',
++                   'Accept': self.headers.get('Accept', '*/*')}
++        if self.headers.get('Authorization'):
++            headers['Authorization'] = self.headers['Authorization']
++        url = XHTTP_UPSTREAM.get(host, 'https://' + host).rstrip('/') + '/' + rest
++        try:
++            status, hdrs, data = fetch(url, headers)
++        except Exception as e:
++            sys.stderr.write(f'XHTTP {host}/{rest.split("?")[0]} failed: {e}\n')
++            return self.send_error(502, str(e))
++        sys.stderr.write(f'XHTTP {host}/{rest.split("?")[0]} -> {status}, {len(data)} bytes'
++                         f'{", with Authorization" if "Authorization" in headers else ""}\n')
++        self.reply(status, hdrs, data)
++
++    def page_log(self):
++        """print lines of HamClock's output sent by the page"""
++        n = min(int(self.headers.get('Content-Length') or 0), 1 << 20)
++        body = self.rfile.read(n)
++        if self.not_our_page():
++            return self.text(403, 'not from the HamClock page')
++        if args.show_hamclock_log:
++            for line in body.decode('utf-8', 'replace').splitlines():
++                sys.stderr.write(f'HC: {line}\n')
++        self.send_response(204)
++        self.end_headers()
++
++    def events(self):
++        """keep a page's status stream open until it disconnects or this server stops"""
++        global events_open
++        self.send_response(200)
++        self.send_header('Content-Type', 'text/event-stream')
++        self.end_headers()
++        with events_lock:
++            events_open += 1
++            n = events_open
++        sys.stderr.write(f'PAGE connected ({n} open)\n')
++        try:
++            config = json.dumps({'log': args.show_hamclock_log, 'build': build_id()})
++            self.wfile.write(b'retry: 2000\n: hello\n\n')      # reconnect every 2 s when lost
++            self.wfile.write(f'event: config\ndata: {config}\n\n'.encode())
++            last = time.time()
++            while not stopping.wait(1):
++                # pages never send on this connection, so anything readable is the tab hanging up
++                if select.select([self.connection], [], [], 0)[0] and \
++                        not self.connection.recv(1, socket.MSG_PEEK):
++                    break
++                if time.time() - last >= 15:
++                    self.wfile.write(b': keepalive\n\n')        # keeps proxies from timing out
++                    last = time.time()
++            else:
++                self.wfile.write(b'event: stopped\ndata: \n\n')
++        except OSError:
++            pass
++        finally:
++            with events_lock:
++                events_open -= 1
++                n = events_open
++            if not stopping.is_set():
++                sys.stderr.write(f'PAGE disconnected ({n} open)\n')
++
++    def tcp(self, method):
++        global tcp_next_id
++        url = urllib.parse.urlsplit(self.path)
++        op = url.path[len('/tcp/'):]
++        q = dict(urllib.parse.parse_qsl(url.query))
++        sid = q.get('s', '')
++        why = 'the relay is off (--no-tcp)' if args.no_tcp else self.not_our_page()
++        if not why and not re.fullmatch(r'[0-9a-f]{8,64}', sid):
++            why = 'bad session'
++        if not why and (op, method) not in (('open', 'POST'), ('send', 'POST'), ('close', 'POST'),
++                                            ('poll', 'GET')):
++            why = f'no {method} /tcp/{op}'
++        if why:
++            sys.stderr.write(f'TCP refused /tcp/{op}: {why}\n')
++            return self.text(403, why)
++        body = self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 65536)) \
++            if method == 'POST' else b''
++
++        if op == 'open':
++            host, port = q.get('host', '').lower(), int(q.get('port') or 0)
++            with tcp_cond:
++                tcp_seen[sid] = time.time()
++                n = sum(1 for c in tcp_conns.values() if c.sid == sid)
++            dest, why = tcp_destination(host, port) if n < TCP_MAX_PER_PAGE \
++                else (None, f'more than {TCP_MAX_PER_PAGE} connections')
++            if not dest:
++                sys.stderr.write(f'TCP refused {host}:{port}: {why}\n')
++                return self.text(403, why)
++            try:
++                sock = socket.socket(dest[0], socket.SOCK_STREAM)
++                sock.settimeout(10)
++                sock.connect(dest[1])
++                sock.settimeout(None)
++            except OSError as e:
++                why = e.strerror or str(e) or 'timed out'
++                sys.stderr.write(f'TCP {host}:{port} failed: {why}\n')
++                return self.text(502, why)
++            with tcp_cond:
++                c = TCPConn(tcp_next_id, sid, sock, f'{host}:{port}')
++                tcp_next_id += 1
++                tcp_conns[c.id] = c
++            via = f' via {dest[1][0]}:{dest[1][1]}' if f'{host}:{port}' in TCP_UPSTREAM else ''
++            sys.stderr.write(f'TCP #{c.id} {c.name} open{via}\n')
++            threading.Thread(target=c.reader, daemon=True).start()
++            return self.text(200, 'OK', str(c.id).encode())
++
++        cid = int(q.get('id') or 0)
++        if op == 'send':
++            with tcp_cond:
++                c = tcp_conns.get(cid)
++                if not c or c.sid != sid or c.eof:
++                    return self.text(410, 'not connected')
++            try:
++                c.sock.sendall(body)
++            except OSError as e:
++                with tcp_cond:
++                    c.finish(f'lost: {e.strerror or e}')
++                return self.text(410, 'not connected')
++            with tcp_cond:
++                c.n_out += len(body)
++            return self.text(200, 'OK', b'')
++
++        if op == 'close':
++            with tcp_cond:
++                c = tcp_conns.get(cid)
++                if c and c.sid == sid:
++                    c.finish('closed by HamClock')
++                    del tcp_conns[cid]
++            return self.text(200, 'OK', b'')
++
++        # poll: wait until something arrives on any of this page's connections, then return it all
++        # as frames of "ID LENGTH EOF\n" followed by LENGTH bytes, EOF being 1 once the connection
++        # has ended and this is the last of its data. ids lists the connections the page thinks are
++        # open; any this server doesn't have (it restarted, or reaped them) are reported ended.
++        wait = min(max(int(q.get('wait') or 0), 0), TCP_POLL_MAX * 1000) / 1000
++        ids = {int(i) for i in q.get('ids', '').split(',') if i.isdigit()}
++        out = bytearray()
++        with tcp_cond:
++            tcp_seen[sid] = time.time()
++            for i in ids:
++                c = tcp_conns.get(i)
++                if not c or c.sid != sid:
++                    out += f'{i} 0 1\n'.encode()
++            deadline = time.time() + wait
++            while True:
++                ready = [c for c in tcp_conns.values() if c.sid == sid and (c.buf or c.eof)]
++                left = deadline - time.time()
++                if ready or out or left <= 0:
++                    break
++                tcp_cond.wait(left)
++            for c in ready:
++                out += f'{c.id} {len(c.buf)} {int(c.eof)}\n'.encode() + c.buf
++                c.buf = bytearray()
++                if c.eof:
++                    del tcp_conns[c.id]
++            tcp_seen[sid] = time.time()
++        return self.text(200, 'OK', bytes(out))
++
++
++def stop_now(*_):
++    raise KeyboardInterrupt
++
++try:
++    server = http.server.ThreadingHTTPServer((args.bind, args.port), Handler)
++except OSError as e:
++    print(f'Can not listen on port {args.port}: {e.strerror or e}.\n'
++          f'Is another HamClock still running? Stop it, or use --port.', flush=True)
++    sys.exit(1)
++for sig in ('SIGTERM', 'SIGHUP'):           # a signal from a launcher, or the terminal closing
++    if hasattr(signal, sig):
++        signal.signal(getattr(signal, sig), stop_now)
++if args.exit_on_stdin_close:
++    # a launcher stops us by closing our input: works the same on every system, and if the launcher
++    # dies, so do we, instead of keeping the port busy
++    def watch_stdin():
++        while sys.stdin.buffer.read(4096):
++            pass
++        server.shutdown()
++    threading.Thread(target=watch_stdin, daemon=True).start()
++print(f'HamClock: http://localhost:{args.port}/   (listening on {args.bind}:{args.port})', flush=True)
++try:
++    server.serve_forever()
++except KeyboardInterrupt:
++    pass
++finally:
++    # tell open pages before exiting, so they can say the server stopped rather than vanished
++    stopping.set()
++    with events_lock:
++        n = events_open
++    if n:
++        time.sleep(0.5)
++    print(f'\nStopped' + (f'; told {n} open page{"s" if n != 1 else ""}' if n else ''), flush=True)
+diff --git a/wasm/index.html b/wasm/index.html
+new file mode 100644
+index 0000000..5848f44
+--- /dev/null
++++ b/wasm/index.html
+@@ -0,0 +1,461 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
++<meta name="apple-mobile-web-app-capable" content="yes">
++<title>HamClock (WebAssembly)</title>
++<style>
++  html, body { margin: 0; height: 100%; background: #000; color: #8a8; font: 12px monospace; }
++  #wrap { display: flex; align-items: center; justify-content: center; height: 100%; }
++  canvas { width: 800px; height: 480px; touch-action: none; outline: none; }
++  #status { position: fixed; left: 6px; bottom: 4px; opacity: .7; pointer-events: none; }
++
++  /* links HamClock opens: an in-page overlay for "embed" links, like Live Web's, and a bar
++     offering to open a link when the browser won't open a tab on its own */
++  #embed-overlay { display: none; position: fixed; inset: 3%; flex-direction: column; z-index: 1000;
++                   background: #111; border: 1px solid #888; box-shadow: 0 0 20px rgba(0,0,0,.7); }
++  #embed-header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #222;
++                  color: #eee; font: 14px sans-serif; border-bottom: 1px solid #888; }
++  #embed-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++  #embed-note { display: none; padding: 6px 10px; background: #442; color: #fd8; font: 12px sans-serif;
++                border-bottom: 1px solid #888; }
++  #embed-frame { flex: 1; width: 100%; border: none; background: #fff; }
++  #url-bar { display: none; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
++             z-index: 1001; align-items: center; gap: 10px; max-width: 90vw; padding: 8px 12px;
++             background: #222; color: #eee; font: 14px sans-serif; border: 1px solid #888;
++             border-radius: 4px; box-shadow: 0 0 12px rgba(0,0,0,.7); }
++  #url-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++  #embed-header button, #url-bar button { background: #333; color: #eee; border: 1px solid #888;
++             border-radius: 3px; padding: 4px 10px; font: 13px sans-serif; cursor: pointer; }
++  #embed-header button:hover, #url-bar button:hover { background: #444; }
++
++  /* why HamClock isn't running here: its server stopped or can't be reached, or it's already open
++     in another tab. Covers the page; HamClock keeps running underneath and carries on afterwards. */
++  #notice { display: none; position: fixed; inset: 0; z-index: 2000; align-items: center;
++            justify-content: center; background: rgba(0,0,0,.65); }
++  #notice-box { max-width: min(520px, 90vw); padding: 18px 22px; background: #222; color: #eee;
++                border: 1px solid #888; border-radius: 6px; box-shadow: 0 0 20px rgba(0,0,0,.8);
++                font: 15px/1.45 sans-serif; }
++  #notice-title { font-size: 19px; font-weight: bold; margin-bottom: 8px; }
++  #notice-text p { margin: 6px 0; }
++  #notice-text code { color: #fd8; }
++</style>
++</head>
++<body>
++<div id="wrap"><canvas id="screen" width="800" height="480" tabindex="0"></canvas></div>
++<div id="status">loading…</div>
++<div id="embed-overlay" role="dialog" aria-label="Linked page">
++  <div id="embed-header">
++    <span id="embed-title"></span>
++    <button id="embed-open">Open in new tab &#8599;</button>
++    <button id="embed-close">&#10005; Close</button>
++  </div>
++  <div id="embed-note">Taking a while to load? This site may not allow embedding; try "Open in new tab" above.</div>
++  <!-- credentialless: lets a page without COEP headers load inside this COEP page (Chromium) -->
++  <iframe id="embed-frame" credentialless referrerpolicy="no-referrer"></iframe>
++</div>
++<div id="notice" role="alert">
++  <div id="notice-box"><div id="notice-title"></div><div id="notice-text"></div></div>
++</div>
++<div id="url-bar" role="alert">
++  <span id="url-bar-text"></span>
++  <button id="url-bar-open">Open</button>
++  <button id="url-bar-close" aria-label="Dismiss">&#10005;</button>
++</div>
++<script>
++// Deployment defaults. Edit these for the host serving this page:
++//   DEFAULT_BACKEND_HOST  HamClock's -b argument
++//   DEFAULT_BACKEND_BASE  where the page actually sends backend (/ham/HamClock/...) requests:
++//     '/ohb'              a same-origin proxy prefix, as devserver.py provides
++//     '/'                 this page is served by the backend itself (same origin, no CORS needed)
++//     'https://host'      another server; works only if it sends CORS headers (docs/OHB-BACKEND.md)
++//   DEFAULT_XHTTP_BASE    where third-party https APIs that don't allow cross-origin requests
++//                         (hams.at, the Meshtastic map) are fetched through:
++//     '/xhttp'            this page's server, as devserver.py provides: /xhttp/hams.at/...
++//     ''                  straight from the browser (only works for APIs that send CORS headers)
++//   DEFAULT_TCP_BASE      the relay for plain TCP connections (HamAlert, DX clusters, APRS-IS):
++//     '/tcp'              this page's server, as devserver.py provides
++//     ''                  none: those panes report that they can't connect
++//   DEFAULT_EVENTS        a Server-Sent Events stream from this page's server, used only to tell
++//                         when the server has stopped:
++//     '/events'           as devserver.py provides; turns itself off if the server has none
++//     ''                  don't watch
++const DEFAULT_BACKEND_HOST = 'ohb.hamclock.app:80';
++const DEFAULT_BACKEND_BASE = '/ohb';
++const DEFAULT_XHTTP_BASE = '/xhttp';
++const DEFAULT_TCP_BASE = '/tcp';
++const DEFAULT_EVENTS = '/events';
++
++// All overridable in the URL: ?b=host:port  ?backend=/ohb|/|https://host  ?xhttp=/xhttp|(empty)
++//                              ?tcp=/tcp|(empty)  ?events=/events|(empty)  ?args=extra+hamclock+args
++const params = new URLSearchParams(location.search);
++const BACKEND_HOST = params.get('b') || DEFAULT_BACKEND_HOST;
++let BACKEND_BASE = params.get('backend') || DEFAULT_BACKEND_BASE;
++if (BACKEND_BASE === '/') BACKEND_BASE = location.origin;   // "/" + "/ham/..." would be protocol-relative
++BACKEND_BASE = BACKEND_BASE.replace(/\/+$/, '');
++const XHTTP_BASE = (params.has('xhttp') ? params.get('xhttp') : DEFAULT_XHTTP_BASE).replace(/\/+$/, '');
++const TCP_BASE = (params.has('tcp') ? params.get('tcp') : DEFAULT_TCP_BASE).replace(/\/+$/, '');
++const EVENTS = params.has('events') ? params.get('events') : DEFAULT_EVENTS;
++const APPDIR = '/home/web_user/.hamclock';
++
++// restarts: HamClock asks for one with -K (skip the startup countdown) and/or -0 (restore default
++// settings), as it would re-run itself natively. Those are carried across the reload in
++// sessionStorage, read once and removed, so they never end up in the URL: a bookmarked or reloaded
++// "?args=-0" would wipe the settings every time.
++const RESTART_KEY = 'hamclock-restart-args';
++let restartArgs = [];
++try {
++  restartArgs = (sessionStorage.getItem(RESTART_KEY) || '').split(' ').filter(Boolean);
++  sessionStorage.removeItem(RESTART_KEY);
++} catch (e) {}
++
++const canvas = document.getElementById('screen');
++const ctx = canvas.getContext('2d');
++const statusEl = document.getElementById('status');
++let image = null, appW = 800, appH = 480;
++
++function status(s) { statusEl.textContent = s; }
++
++var Module = {
++  print:    (t) => { console.log(t); hcLog(t); },
++  printErr: (t) => { console.warn(t); hcLog(t); },
++  preRun: [() => {
++    Module.ENV.HC_BACKEND_BASE = BACKEND_BASE;
++    if (XHTTP_BASE) Module.ENV.HC_XHTTP_BASE = XHTTP_BASE;
++    if (TCP_BASE) Module.ENV.HC_TCP_BASE = TCP_BASE;
++  }],
++  onRuntimeInitialized: () => {
++    // persist ~/.hamclock (settings "EEPROM", cached maps) in IndexedDB
++    const FS = Module.FS;
++    FS.mkdirTree(APPDIR);
++    FS.mount(IDBFS, {}, APPDIR);         // not FS.filesystems.IDBFS: Emscripten 6.0.13 removed that
++    FS.syncfs(true, (err) => {
++      if (err) console.warn('IDBFS load', err);
++      status('starting HamClock');
++      // -e/-r/-w -1: no RESTful or Live Web servers (a page can't listen on ports)
++      // -o: log to the console instead of a file
++      // -b: backend, as on the native command line
++      Module.callMain(['-b', BACKEND_HOST, '-e', '-1', '-r', '-1', '-w', '-1', '-o',
++                       ...(params.get('args') ? params.get('args').split(' ') : []),
++                       ...restartArgs]);
++      Module._hc_input_start();
++      running = true;
++      setInterval(() => { pollURL(); pollRestart(); }, 100);
++      requestAnimationFrame(draw);
++      setInterval(() => FS.syncfs(false, (e) => e && console.warn('IDBFS save', e)), 30000);
++      addEventListener('pagehide', () => FS.syncfs(false, () => {}));
++    });
++  },
++};
++
++// copy the staged framebuffer (0x00RRGGBB words in shared wasm memory) to the canvas, only when
++// HamClock has staged a new frame. Big builds (3200x1920 is 6M pixels) make this matter.
++let lastDraw = 0, lastFrame = -1, dst32 = null;
++function draw(t) {
++  requestAnimationFrame(draw);
++  if (t - lastDraw < 100) return;            // 10 Hz is plenty for a clock
++  lastDraw = t;
++  const ptr = Module._hc_fb_pixels();
++  if (!ptr) return;
++  const frame = Module._hc_fb_frames();
++  if (frame === lastFrame) return;
++  lastFrame = frame;
++  const w = Module._hc_fb_width(), h = Module._hc_fb_height();
++  if (!image || image.width !== w || image.height !== h) {
++    canvas.width = w; canvas.height = h;
++    image = ctx.createImageData(w, h);
++    dst32 = new Uint32Array(image.data.buffer);
++    appW = Module._hc_app_width(); appH = Module._hc_app_height();
++    fitScaling();
++    status('');
++  }
++  // canvas wants bytes R,G,B,A, ie little-endian words 0xAABBGGRR: swap R and B, set alpha
++  const src = new Uint32Array(Module.HEAPU8.buffer, ptr, w * h);
++  for (let i = 0; i < src.length; i++) {
++    const p = src[i];
++    dst32[i] = 0xff000000 | (p & 0x00ff00) | (p >>> 16 & 0xff) | ((p & 0xff) << 16);
++  }
++  ctx.putImageData(image, 0, 0);
++}
++
++// fit the whole clock in the window, keeping its shape; crisp pixels when enlarged, smooth when a
++// big build is shown smaller than its native size
++function fitScaling() {
++  const k = Math.min(innerWidth / canvas.width, innerHeight / canvas.height);
++  canvas.style.width = Math.floor(canvas.width * k) + 'px';
++  canvas.style.height = Math.floor(canvas.height * k) + 'px';
++  canvas.style.imageRendering = k * devicePixelRatio >= 1 ? 'pixelated' : 'auto';
++}
++addEventListener('resize', fitScaling);
++
++// input: events go into a lock-free queue in wasm memory (see wasm_glue.cpp); never call
++// HamClock functions that lock from this thread.
++const HCE_MOUSE = 1, HCE_TOUCH = 2, HCE_KEY = 3;
++const NAMED_KEYS = { Escape: 27, Enter: 10, Tab: 9, Delete: 127, Backspace: 8,
++                     ArrowLeft: -1, ArrowDown: -2, ArrowUp: -3, ArrowRight: -4 };
++// input before HamClock is running is dropped: the exported functions exist before the runtime
++// is ready, and calling one then aborts the whole program
++let running = false;
++function event(type, a, b, c) { if (running) Module._hc_event(type, a, b, c); }
++function appXY(e) {
++  const r = canvas.getBoundingClientRect();
++  return [Math.floor((e.clientX - r.left) * appW / r.width),
++          Math.floor((e.clientY - r.top) * appH / r.height)];
++}
++let lastMove = 0;
++canvas.addEventListener('pointermove', (e) => {
++  if (e.timeStamp - lastMove < 50) return;   // plenty for hover tooltips
++  lastMove = e.timeStamp;
++  event(HCE_MOUSE, ...appXY(e), 0);
++});
++canvas.addEventListener('pointerdown', (e) => {
++  canvas.focus();
++  event(HCE_TOUCH, ...appXY(e), e.button > 0 ? 1 : 0);
++  e.preventDefault();
++});
++canvas.addEventListener('contextmenu', (e) => e.preventDefault());
++canvas.addEventListener('keydown', (e) => {
++  if (e.metaKey) return;
++  let c = NAMED_KEYS[e.key];
++  if (c === undefined && e.key.length === 1) c = e.key.charCodeAt(0);
++  if (c === undefined || c > 126) return;
++  event(HCE_KEY, c, e.ctrlKey ? 1 : 0, e.shiftKey ? 1 : 0);
++  e.preventDefault();
++});
++
++// restart: doReboot() raised hc_restart_req (see wasm_glue.cpp). Save ~/.hamclock first: HamClock
++// may have just written new settings, eg after restoring a saved configuration.
++const RESTART_K = 2, RESTART_0 = 4;
++let restarting = false;
++function pollRestart() {
++  const r = Module._hc_restart_req();
++  if (!r || restarting) return;
++  restarting = true;
++  const args = [];
++  if (r & RESTART_K) args.push('-K');
++  if (r & RESTART_0) args.push('-0');
++  try { sessionStorage.setItem(RESTART_KEY, args.join(' ')); } catch (e) {}
++  status('restarting…');
++  Module.FS.syncfs(false, (err) => {
++    if (err) console.warn('IDBFS save before restart', err);
++    location.reload();
++  });
++}
++
++// links: HamClock's openURL() hands urls to this page through wasm memory (see wasm_glue.cpp), as
++// "open URL" for a new tab or "embed URL" for the in-page overlay, used for sites known to allow
++// being framed -- the same two verbs Live Web uses.
++const EMBED_OK = 'credentialless' in HTMLIFrameElement.prototype;   // see the iframe above
++const $ = (id) => document.getElementById(id);
++let embedNoteTimer = null, urlBarTimer = null, urlBarURL = null;
++
++function pollURL() {
++  const p = Module._hc_url_take();
++  if (!p) return;
++  const msg = Module.UTF8ToString(p);
++  Module._hc_url_done();
++  const sp = msg.indexOf(' ');
++  const verb = msg.slice(0, sp), url = msg.slice(sp + 1);
++  if (!/^https?:\/\//i.test(url)) {               // never javascript:, data:, file: ...
++    console.warn('HamClock: not opening ' + url);
++    return;
++  }
++  if (verb === 'embed' && EMBED_OK)
++    showEmbed(url);
++  else
++    openTab(url);
++}
++
++// browsers only let a page open a tab shortly after a click or tap ("transient user activation").
++// The url usually arrives well within that window; if not, offer it in a bar the user can click.
++function openTab(url) {
++  if (navigator.userActivation) {
++    if (navigator.userActivation.isActive) {
++      window.open(url, '_blank', 'noopener');
++      return;
++    }
++  } else {
++    const w = window.open(url, '_blank');           // older browsers: null means it was blocked
++    if (w) {
++      w.opener = null;
++      return;
++    }
++  }
++  showURLBar(url);
++}
++
++function showURLBar(url) {
++  urlBarURL = url;
++  let host = url;
++  try { host = new URL(url).host; } catch (e) {}
++  $('url-bar-text').textContent = 'HamClock wants to open ' + host;
++  $('url-bar').title = url;
++  $('url-bar').style.display = 'flex';
++  clearTimeout(urlBarTimer);
++  urlBarTimer = setTimeout(hideURLBar, 60000);
++}
++function hideURLBar() {
++  $('url-bar').style.display = 'none';
++  urlBarURL = null;
++}
++$('url-bar-open').onclick = () => {                 // a click: opening a tab is allowed here
++  if (urlBarURL) window.open(urlBarURL, '_blank', 'noopener');
++  hideURLBar();
++  canvas.focus();
++};
++$('url-bar-close').onclick = () => { hideURLBar(); canvas.focus(); };
++
++// a cross-origin frame can't tell us whether the site refused to be framed, so, like Live Web,
++// "Open in new tab" is always there and a hint appears if the page seems slow
++function showEmbed(url) {
++  $('embed-title').textContent = url;
++  $('embed-note').style.display = 'none';
++  $('embed-frame').src = url;
++  $('embed-overlay').style.display = 'flex';
++  $('embed-close').focus();
++  clearTimeout(embedNoteTimer);
++  embedNoteTimer = setTimeout(() => { $('embed-note').style.display = 'block'; }, 4000);
++}
++function hideEmbed() {
++  $('embed-overlay').style.display = 'none';
++  $('embed-frame').src = 'about:blank';             // stop it running in the background
++  clearTimeout(embedNoteTimer);
++  canvas.focus();
++}
++$('embed-open').onclick = () => {
++  window.open($('embed-frame').src, '_blank', 'noopener');
++  hideEmbed();
++};
++$('embed-close').onclick = hideEmbed;
++document.addEventListener('keydown', (e) => {
++  if (e.key === 'Escape' && $('embed-overlay').style.display === 'flex') hideEmbed();
++});
++
++// ---- notices covering the page --------------------------------------------------------------
++const NOTICES = {
++  stopped: ["HamClock's local communication process has stopped",
++            "<p>Start it again and HamClock carries on here, or close this tab.</p>" +
++            "<p>If you started it from a terminal: <code>python3 devserver.py</code></p>" +
++            "<p>Your settings are saved in this browser.</p>"],
++  lost:    ["Can't reach HamClock's local communication process",
++            "<p>Waiting for it to come back. If you stopped it, start it again, or close this tab.</p>" +
++            "<p>If you started it from a terminal: <code>python3 devserver.py</code></p>" +
++            "<p>Your settings are saved in this browser.</p>"],
++  busy:    ["HamClock is already open in another tab",
++            "<p>Use that tab, or close it and HamClock will start here.</p>"],
++};
++function showNotice(kind) {
++  $('notice-title').textContent = NOTICES[kind][0];
++  $('notice-text').innerHTML = NOTICES[kind][1];
++  $('notice').style.display = 'flex';
++}
++function hideNotice() { $('notice').style.display = 'none'; }
++
++// ---- HamClock's output to the server --------------------------------------------------------
++// Everything HamClock prints, from any of its threads, comes through Module.print. When the server
++// asks for it (devserver.py --show-hamclock-log, as the launcher runs it), send it there about once
++// a second so it appears alongside the server's own log. While the server is away, keep the most
++// recent lines and send them when it's back.
++const LOG_KEEP = 500;
++let logOn = null;                 // null until the server says; false: don't keep anything
++let logLines = [], logSending = false;
++function hcLog(t) {
++  if (logOn === false) return;
++  logLines.push(t);
++  if (logLines.length > LOG_KEEP) logLines.splice(0, logLines.length - LOG_KEEP);
++}
++setInterval(() => {
++  if (!logOn || logSending || !logLines.length) return;
++  const batch = logLines;
++  logLines = [];
++  logSending = true;
++  fetch('/log', { method: 'POST', body: batch.join('\n'),
++                  headers: { 'X-HamClock-Proxy': '1', 'Content-Type': 'text/plain' } })
++    .then((r) => { if (!r.ok) throw new Error(r.status); })
++    .catch(() => { logLines = batch.concat(logLines).slice(-LOG_KEEP); })
++    .finally(() => { logSending = false; });
++}, 1000);
++
++// ---- watch this page's server ---------------------------------------------------------------
++// The server sends "stopped" before it exits on purpose; a dropped connection without it means
++// the server crashed or the computer slept, so say so only if it lasts 3 s. Either way HamClock
++// keeps running, and the notice goes away when the server is back. A server without /events
++// (the first connection never opens) just isn't watched.
++// On each connection the server also says which hamclock.wasm it has and whether it wants
++// HamClock's output. A different build than this tab is running (the launcher was switched to
++// another size, say) means this tab is stale, so save and reload.
++function watchServer() {
++  if (!EVENTS || !window.EventSource) { logOn = false; logLines = []; return; }
++  let everOpen = false, stopped = false, lostTimer = 0, build = null, es;
++  const connect = () => {
++    es = new EventSource(EVENTS);
++    es.onopen = () => {
++      everOpen = true;
++      stopped = false;
++      clearTimeout(lostTimer);
++      lostTimer = 0;
++      hideNotice();
++    };
++    es.addEventListener('config', (e) => {
++      let c = {};
++      try { c = JSON.parse(e.data); } catch (err) {}
++      logOn = !!c.log;
++      if (!logOn) logLines = [];
++      if (c.build && build && c.build !== build) {
++        console.log('the server has a different HamClock build: reloading');
++        if (running) Module.FS.syncfs(false, () => location.reload());
++        else location.reload();
++      }
++      build = c.build || build;
++    });
++    es.addEventListener('stopped', () => {
++      stopped = true;
++      showNotice('stopped');
++      if (running) Module.FS.syncfs(false, () => {});      // save settings now, while we can
++    });
++    es.onerror = () => {
++      if (!everOpen) {
++        console.log(`${EVENTS}: not available, so not watching the server`);
++        logOn = false;
++        logLines = [];
++        es.close();
++        return;
++      }
++      if (!stopped && !lostTimer)
++        lostTimer = setTimeout(() => {
++          lostTimer = 0;
++          if (es.readyState !== EventSource.OPEN) showNotice('lost');
++        }, 3000);
++      if (es.readyState === EventSource.CLOSED)            // the browser gave up retrying
++        setTimeout(connect, 3000);
++    };
++  };
++  connect();
++}
++
++// ---- start, in one tab at a time ------------------------------------------------------------
++// Two HamClocks in one browser would share one settings file, each overwriting the other's. A
++// Web Lock, held until the tab closes or reloads, keeps that to one tab; another tab waits, and
++// starts by itself once the first one closes.
++function startHamClock() {
++  hideNotice();
++  const script = document.createElement('script');
++  script.src = 'hamclock.js';
++  document.body.appendChild(script);
++  watchServer();
++  return new Promise(() => {});                           // hold the lock for the page's life
++}
++if (navigator.locks) {
++  navigator.locks.request('hamclock', { ifAvailable: true }, (lock) => {
++    if (lock) return startHamClock();
++    status('waiting: HamClock is open in another tab');
++    showNotice('busy');
++    navigator.locks.request('hamclock', startHamClock);
++  });
++} else {
++  startHamClock();
++}
++</script>
++</body>
++</html>
+diff --git a/wasm/launcher.py b/wasm/launcher.py
+new file mode 100755
+index 0000000..af54f2c
+--- /dev/null
++++ b/wasm/launcher.py
+@@ -0,0 +1,463 @@
++#!/usr/bin/env python3
++"""HamClock Launcher for the browser (WebAssembly) build.
++
++Pick a screen size and a backend, press Start HamClock, and HamClock opens in your web browser.
++The launcher runs the chosen size's devserver.py and shows its output, together with HamClock's
++own, in the window. Stop HamClock stops devserver.py; the HamClock tab then says so.
++
++Needs only Python 3 with tkinter, which python.org's installers for macOS and Windows include.
++Run it from the folder holding the size folders (800x480/, 1600x960/, ...):
++
++    python3 launcher.py
++"""
++
++import json, os, queue, re, subprocess, sys, threading, time, webbrowser
++
++MISSING_TK = """\
++This launcher needs Python's tkinter, which this Python doesn't have.
++  - macOS and Windows: the installers from https://www.python.org include it.
++  - Homebrew Python:   brew install python-tk
++  - Debian / Ubuntu:   sudo apt install python3-tk
++Or run HamClock without the launcher:
++  cd 1600x960 && python3 devserver.py     then open http://localhost:8000/
++"""
++try:
++    import tkinter as tk
++    from tkinter import ttk, messagebox, filedialog
++    from tkinter.scrolledtext import ScrolledText
++except ImportError:
++    sys.exit(MISSING_TK)
++
++APP = 'HamClock Launcher (Universal/WebAssembly)'
++REPO = 'https://github.com/huberthickman/hamclock-wasm'
++SIZES = ['800x480', '1600x960', '2400x1440', '3200x1920']
++BACKENDS = [                                # (setting, label, host:port)
++    ('ohb', 'Open HamClock Backend (ohb.hamclock.app:80)', 'ohb.hamclock.app:80'),
++    ('hamclock.com', 'hamclock.com (hamclock.com:80)', 'hamclock.com:80'),
++    ('custom', 'Custom Open HamClock Backend', None),
++]
++CUSTOM_HINT = 'e.g. anopenhamclockserver.com:80'
++HERE = os.path.dirname(os.path.abspath(__file__))
++
++# lines from devserver.py worth knowing about
++ACCESS_LINE = re.compile(r'^\S+ - - \[[^]]*\] "(GET|HEAD) \S+ HTTP/[\d.]+" (200|304) ')
++PAGE_LINE = re.compile(r'^PAGE (?:dis)?connected \((\d+) open\)')
++PROBLEM_LINE = re.compile(r'refused|failed|error|Traceback|Can not listen|Is another HamClock', re.I)
++
++
++def find_builds():
++    """{size: folder} for each size folder next to this launcher, or where builds go in a source
++    tree: dist/ in hamclock-wasm, ESPHamClock/wasm-build/ in HamClock's own repository"""
++    for base in (HERE, os.path.join(HERE, 'dist'), os.path.join(HERE, '..', 'dist'),
++                 os.path.join(HERE, '..', 'ESPHamClock', 'wasm-build')):
++        found = {s: os.path.join(base, s) for s in SIZES
++                 if os.path.isfile(os.path.join(base, s, 'hamclock.wasm'))
++                 and os.path.isfile(os.path.join(base, s, 'devserver.py'))}
++        if found:
++            return found
++    return {}
++
++
++def settings_path():
++    if sys.platform == 'darwin':
++        d = os.path.expanduser('~/Library/Application Support/HamClock WebAssembly Launcher')
++    elif os.name == 'nt':
++        d = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')),
++                         'HamClock WebAssembly Launcher')
++    else:
++        d = os.path.join(os.environ.get('XDG_CONFIG_HOME', os.path.expanduser('~/.config')),
++                         'hamclock-wasm-launcher')
++    return os.path.join(d, 'settings.json')
++
++
++def valid_hostport(s):
++    m = re.fullmatch(r'([A-Za-z0-9.-]+):(\d{1,5})', s.strip())
++    return bool(m) and 0 < int(m.group(2)) < 65536
++
++
++class Launcher:
++    def __init__(self, root):
++        self.root = root
++        self.builds = find_builds()
++        self.settings = self.load_settings()
++        self.port = int(self.settings.get('port', 8000))
++        self.proc = None
++        self.state = 'stopped'          # stopped, starting, running, stopping
++        self.tabs = 0                   # HamClock tabs connected to devserver.py
++        self.lines = []                 # everything devserver.py printed, for redisplay and saving
++        self.events = queue.Queue()     # from the reader thread
++        self.url = ''
++        self.hostport = ''
++        self.quitting = False
++
++        root.title(APP)
++        root.minsize(640, 560)
++        root.protocol('WM_DELETE_WINDOW', self.quit)
++        self.build_menu()
++        self.build_window()
++        self.update_controls()
++        self.say(f'{APP}. Choose a size and a backend, then Start HamClock.')
++        if not self.builds:
++            self.say('No HamClock builds found next to this launcher: expected folders such as '
++                     '1600x960/ holding hamclock.wasm and devserver.py.', problem=True)
++        if tk.TkVersion < 8.6:
++            self.say(f'This Python has an old Tk ({tk.TkVersion}); the window may look odd. '
++                     'Python from python.org is recommended.', problem=True)
++        root.after(100, self.poll)
++
++    # ---- settings -------------------------------------------------------------------------------
++
++    def load_settings(self):
++        try:
++            with open(settings_path()) as f:
++                return json.load(f)
++        except (OSError, ValueError):
++            return {}
++
++    def save_settings(self):
++        self.settings.update(size=self.size.get(), backend=self.backend.get(),
++                             custom=self.custom_value(), show_requests=self.show_requests.get(),
++                             port=self.port)
++        try:
++            os.makedirs(os.path.dirname(settings_path()), exist_ok=True)
++            with open(settings_path(), 'w') as f:
++                json.dump(self.settings, f, indent=2)
++        except OSError as e:
++            self.say(f'Could not save settings: {e}', problem=True)
++
++    # ---- window ---------------------------------------------------------------------------------
++
++    def build_menu(self):
++        bar = tk.Menu(self.root)
++
++        # Edit: each item sends the same request as its keyboard shortcut to whichever part of the
++        # window has focus, so it does exactly what the keys do. On macOS the menu takes the
++        # Command keys; elsewhere the labels are only reminders and the keys work as before.
++        mac = self.root.tk.call('tk', 'windowingsystem') == 'aqua'
++        key = (lambda k: f'Command-{k}') if mac else (lambda k: f'Ctrl+{k}')
++        editm = tk.Menu(bar, tearoff=False)
++        editm.add_command(label='Cut', accelerator=key('X'), command=lambda: self.edit('<<Cut>>'))
++        editm.add_command(label='Copy', accelerator=key('C'), command=lambda: self.edit('<<Copy>>'))
++        editm.add_command(label='Paste', accelerator=key('V'), command=lambda: self.edit('<<Paste>>'))
++        editm.add_separator()
++        editm.add_command(label='Select All', accelerator=key('A'),
++                          command=lambda: self.edit('<<SelectAll>>'))
++        bar.add_cascade(label='Edit', menu=editm, underline=0)
++
++        helpm = tk.Menu(bar, tearoff=False)
++        helpm.add_command(label='README on GitHub', command=lambda: webbrowser.open(REPO + '#readme'))
++        helpm.add_command(label='About ' + APP, command=self.about)
++        bar.add_cascade(label='Help', menu=helpm, underline=0)
++        self.root.config(menu=bar)
++
++    def edit(self, request):
++        """an Edit menu item: the Host:Port box if it's being typed in, otherwise the output"""
++        w = self.root.focus_get()
++        if w is not self.custom:
++            w = self.text
++            if request in ('<<Cut>>', '<<Paste>>'):
++                return                  # the output is read-only
++            w.focus_set()
++        w.event_generate(request)
++
++    def build_window(self):
++        main = ttk.Frame(self.root, padding=12)
++        main.pack(fill='both', expand=True)
++        main.columnconfigure(0, weight=1)
++
++        # sizes
++        sizes = ttk.LabelFrame(main, text='Select HamClock Version', padding=(10, 6))
++        sizes.grid(row=0, column=0, sticky='ew')
++        sizes.columnconfigure((0, 1), weight=1)
++        first = next(iter(self.builds), SIZES[0])
++        self.size = tk.StringVar(value=self.settings.get('size') if self.settings.get('size')
++                                 in self.builds else first)
++        self.size_buttons = []
++        for i, s in enumerate(SIZES):
++            b = ttk.Radiobutton(sizes, text=f'hamclock-wasm-{s}', value=s, variable=self.size)
++            b.grid(row=i // 2, column=i % 2, sticky='w', pady=3)
++            b.present = s in self.builds
++            self.size_buttons.append(b)
++
++        # backends
++        backs = ttk.LabelFrame(main, text='Backend Server', padding=(10, 6))
++        backs.grid(row=1, column=0, sticky='ew', pady=(10, 0))
++        self.backend = tk.StringVar(value=self.settings.get('backend', 'ohb'))
++        self.backend_buttons = []
++        for i, (key, label, _) in enumerate(BACKENDS):
++            b = ttk.Radiobutton(backs, text=label, value=key, variable=self.backend,
++                                command=self.update_controls)
++            b.grid(row=i, column=0, sticky='w', pady=3)
++            self.backend_buttons.append(b)
++        self.custom_label = ttk.Label(backs, text='Host:Port:')
++        self.custom_label.grid(row=2, column=1, padx=(14, 4))
++        self.custom = ttk.Entry(backs, width=34)
++        self.custom.grid(row=2, column=2, sticky='w')
++        self.custom.bind('<FocusIn>', self.hint_off)
++        self.custom.bind('<FocusOut>', self.hint_on)
++        if self.settings.get('custom'):
++            self.custom.insert(0, self.settings['custom'])
++        else:
++            self.hint_on()
++
++        # buttons
++        btns = ttk.Frame(main)
++        btns.grid(row=2, column=0, pady=12)
++        self.start_btn = ttk.Button(btns, text='Start HamClock', command=self.start)
++        self.stop_btn = ttk.Button(btns, text='Stop HamClock', command=self.stop)
++        self.open_btn = ttk.Button(btns, text='Open in Browser', command=self.open_browser)
++        self.clear_btn = ttk.Button(btns, text='Clear Output', command=self.clear)
++        for i, b in enumerate((self.start_btn, self.stop_btn, self.open_btn, self.clear_btn)):
++            b.grid(row=0, column=i, padx=4)
++
++        self.status = ttk.Label(main, text='Status: Ready', anchor='w')
++        self.status.grid(row=3, column=0, sticky='ew')
++
++        # output
++        out = ttk.LabelFrame(main, text='HamClock Output', padding=(10, 6))
++        out.grid(row=4, column=0, sticky='nsew', pady=(10, 0))
++        main.rowconfigure(4, weight=1)
++        out.columnconfigure(0, weight=1)
++        out.rowconfigure(0, weight=1)
++        self.text = ScrolledText(out, height=14, wrap='word', font='TkFixedFont',
++                                 state='disabled', borderwidth=1, relief='solid')
++        self.text.grid(row=0, column=0, columnspan=2, sticky='nsew')
++        self.text.tag_configure('problem', foreground='#d32f2f')
++        self.text.tag_configure('launcher', foreground='#1e88e5')
++        self.show_requests = tk.BooleanVar(value=self.settings.get('show_requests', False))
++        ttk.Checkbutton(out, text='Show file requests', variable=self.show_requests,
++                        command=self.redisplay).grid(row=1, column=0, sticky='w', pady=(6, 0))
++        ttk.Button(out, text='Save Output…', command=self.save_output).grid(
++            row=1, column=1, sticky='e', pady=(6, 0))
++
++    def hint_on(self, *_):
++        if not self.custom.get():
++            self.custom.insert(0, CUSTOM_HINT)
++            self.custom.configure(foreground='gray')
++
++    def hint_off(self, *_):
++        if self.custom.get() == CUSTOM_HINT and str(self.custom.cget('foreground')) == 'gray':
++            self.custom.delete(0, 'end')
++            self.custom.configure(foreground='')
++
++    def custom_value(self):
++        v = self.custom.get().strip()
++        return '' if v == CUSTOM_HINT and str(self.custom.cget('foreground')) == 'gray' else v
++
++    def update_controls(self):
++        idle = self.state == 'stopped'
++        for b in self.size_buttons:
++            b.state(['!disabled'] if idle and b.present else ['disabled'])
++        for b in self.backend_buttons:
++            b.state(['!disabled'] if idle else ['disabled'])
++        custom_ok = idle and self.backend.get() == 'custom'
++        self.custom.state(['!disabled'] if custom_ok else ['disabled'])
++        self.custom_label.state(['!disabled'] if custom_ok else ['disabled'])
++        self.start_btn.state(['!disabled'] if idle and self.builds else ['disabled'])
++        self.stop_btn.state(['!disabled'] if self.state in ('starting', 'running') else ['disabled'])
++        self.open_btn.state(['!disabled'] if self.state == 'running' else ['disabled'])
++
++    def set_status(self, s):
++        self.status.configure(text='Status: ' + s)
++
++    def running_status(self):
++        tabs = (f'{self.tabs} browser tab open' if self.tabs == 1 else
++                f'{self.tabs} browser tabs open' if self.tabs else 'no browser tab open')
++        self.set_status(f'Running {self.size.get()} at http://localhost:{self.port}/, '
++                        f'backend {self.hostport}; {tabs}')
++
++    # ---- output ---------------------------------------------------------------------------------
++
++    def say(self, msg, problem=False):
++        """a message from the launcher itself"""
++        self.add_line(('!! ' if problem else '-- ') + msg)
++
++    def add_line(self, line):
++        self.lines.append(line)
++        if len(self.lines) > 20000:
++            del self.lines[:5000]
++        self.show_line(line)
++
++    def show_line(self, line):
++        if not self.show_requests.get() and ACCESS_LINE.match(line):
++            return
++        tag = ('problem' if line.startswith('!! ') or (not line.startswith('HC: ') and
++                                                      PROBLEM_LINE.search(line))
++               else 'launcher' if line.startswith('-- ') else ())
++        at_end = self.text.yview()[1] > 0.999
++        self.text.configure(state='normal')
++        self.text.insert('end', line + '\n', tag)
++        self.text.configure(state='disabled')
++        if at_end:                  # follow new output unless scrolled back to read
++            self.text.see('end')
++
++    def redisplay(self):
++        self.text.configure(state='normal')
++        self.text.delete('1.0', 'end')
++        self.text.configure(state='disabled')
++        for line in self.lines[-5000:]:
++            self.show_line(line)
++        self.save_settings()
++
++    def clear(self):
++        self.lines.clear()
++        self.redisplay()
++
++    def save_output(self):
++        fn = filedialog.asksaveasfilename(parent=self.root, title='Save HamClock Output',
++                                          defaultextension='.txt',
++                                          initialfile=time.strftime('hamclock-output-%Y%m%d-%H%M.txt'))
++        if fn:
++            try:
++                with open(fn, 'w', encoding='utf-8') as f:
++                    f.write('\n'.join(self.lines) + '\n')
++            except OSError as e:
++                messagebox.showerror(APP, f'Could not save: {e}', parent=self.root)
++
++    # ---- devserver.py ---------------------------------------------------------------------------
++
++    def start(self):
++        if self.state != 'stopped' or not self.builds:
++            return
++        key = self.backend.get()
++        hostport = next(hp for k, _, hp in BACKENDS if k == key) or self.custom_value()
++        if not valid_hostport(hostport):
++            messagebox.showerror(APP, 'Enter the custom backend as host:port, for example '
++                                 'myserver.example.com:80', parent=self.root)
++            return
++        self.hostport = hostport.strip()
++        self.save_settings()
++        folder = self.builds[self.size.get()]
++        cmd = [sys.executable, '-u', os.path.join(folder, 'devserver.py'), '--port', str(self.port),
++               '--backend-url', 'http://' + self.hostport,
++               '--show-hamclock-log', '--exit-on-stdin-close']
++        env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
++        flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
++        self.say(f'Starting HamClock {self.size.get()} with backend {self.hostport}')
++        try:
++            self.proc = subprocess.Popen(cmd, cwd=folder, env=env, creationflags=flags,
++                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
++                                         stderr=subprocess.STDOUT, text=True, encoding='utf-8',
++                                         errors='replace', bufsize=1)
++        except OSError as e:
++            self.say(f'Could not run devserver.py: {e}', problem=True)
++            return
++        self.url = f'http://localhost:{self.port}/?b={self.hostport}'
++        self.tabs = 0
++        self.state = 'starting'
++        self.set_status('Starting…')
++        self.update_controls()
++        threading.Thread(target=self.read_output, args=(self.proc,), daemon=True).start()
++
++    def read_output(self, proc):
++        for line in proc.stdout:
++            self.events.put(('line', line.rstrip('\r\n')))
++        self.events.put(('exit', proc.wait()))
++
++    def poll(self):
++        try:
++            while True:
++                kind, value = self.events.get_nowait()
++                if kind == 'line':
++                    self.handle_line(value)
++                else:
++                    self.server_exited(value)
++        except queue.Empty:
++            pass
++        self.root.after(100, self.poll)
++
++    def handle_line(self, line):
++        if not line and self.state != 'running':
++            return
++        self.add_line(line)
++        if line.startswith('HamClock: http://localhost') and self.state == 'starting':
++            self.state = 'running'
++            self.running_status()
++            self.update_controls()
++            # a tab left open from before reconnects by itself within a couple of seconds; only
++            # open a new one if none does
++            self.root.after(2500, self.open_if_no_tab)
++        m = PAGE_LINE.match(line)
++        if m:
++            self.tabs = int(m.group(1))
++            if self.state == 'running':
++                self.running_status()
++
++    def open_if_no_tab(self):
++        if self.state == 'running' and not self.tabs:
++            self.open_browser()
++
++    def open_browser(self):
++        if self.state == 'running':
++            webbrowser.open(self.url)
++
++    def stop(self):
++        """stop devserver.py by closing its input, so it tells the HamClock tab first"""
++        if not self.proc or self.state not in ('starting', 'running'):
++            return
++        self.state = 'stopping'
++        self.set_status('Stopping…')
++        self.update_controls()
++        try:
++            self.proc.stdin.close()
++        except OSError:
++            pass
++        # it should be gone within a second; if not, insist
++        proc = self.proc
++        self.root.after(3000, lambda: proc.poll() is None and proc.terminate())
++        self.root.after(5000, lambda: proc.poll() is None and proc.kill())
++
++    def server_exited(self, code):
++        was = self.state
++        self.proc = None
++        self.state = 'stopped'
++        self.tabs = 0
++        self.update_controls()
++        if was == 'starting':
++            self.set_status('Could not start HamClock; see the output below')
++            self.say(f'devserver.py exited ({code}) before it was ready', problem=True)
++        elif was == 'running':
++            self.set_status('HamClock stopped unexpectedly; see the output below')
++            self.say(f'devserver.py exited unexpectedly ({code})', problem=True)
++        else:
++            self.set_status('Stopped. The HamClock tab says so: close it, or Start HamClock again')
++            self.say('Stopped')
++        if self.quitting:
++            self.root.destroy()
++
++    def quit(self):
++        if self.state in ('starting', 'running', 'stopping'):
++            if not messagebox.askyesno(APP, 'HamClock is running. Stop it and quit?',
++                                       parent=self.root):
++                return
++            self.quitting = True
++            if self.state != 'stopping':
++                self.stop()
++            return                  # server_exited() closes the window
++        self.save_settings()
++        self.root.destroy()
++
++    def about(self):
++        version = ''
++        try:
++            with open(os.path.join(HERE, 'VERSION')) as f:
++                version = ' ' + f.read().strip()
++        except OSError:
++            pass
++        messagebox.showinfo(f'About {APP}', f'{APP}{version}\n\n'
++            'Runs HamClock, compiled to WebAssembly, in your web browser, with devserver.py on '
++            'this computer to reach the backend, hams.at, Meshtastic, DX clusters, HamAlert and '
++            'APRS-IS.\n\n'
++            'HamClock was created by Elwood Downey, WB0OEW, who became a Silent Key in January '
++            '2026. It lives on as openhamclock, with the Open HamClock Backend.\n\n'
++            f'{REPO}', parent=self.root)
++
++
++def main():
++    root = tk.Tk()
++    Launcher(root)
++    root.mainloop()
++
++
++if __name__ == '__main__':
++    main()
+-- 
+2.43.0
+
