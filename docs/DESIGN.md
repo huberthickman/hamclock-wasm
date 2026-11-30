@@ -1,7 +1,7 @@
 # Design notes
 
 How the HamClock C++ client runs in a browser, and why each piece is built the way it is.
-Everything here refers to the patches in `../patches/` applied to openhamclock/hamclock@b9db5fb.
+Everything here refers to the patches in `../patches/` applied to openhamclock/hamclock@e4c1b62.
 
 ## Starting point
 

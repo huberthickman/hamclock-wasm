@@ -1,7 +1,7 @@
-From cd5d1ff934770e3fc0a6c8cd855f5290fd7a0d64 Mon Sep 17 00:00:00 2001
+From 937b4a59ea6f7de54af1f1e36749a84d487b1230 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 21 Nov 2026 23:08:18 -0600
-Subject: [PATCH 9/9] Keep HamClock alive when requests fail in Safari and
+Subject: [PATCH 09/10] Keep HamClock alive when requests fail in Safari and
  Firefox
 
 Emscripten counts each fetch on a per-thread keepalive counter and gives
@@ -26,7 +26,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 25 insertions(+), 2 deletions(-)
 
 diff --git a/ESPHamClock/ArduinoLib/WiFiClient.cpp b/ESPHamClock/ArduinoLib/WiFiClient.cpp
-index 50c80a2..3785ece 100644
+index cb43cf2..9324e61 100644
 --- a/ESPHamClock/ArduinoLib/WiFiClient.cpp
 +++ b/ESPHamClock/ArduinoLib/WiFiClient.cpp
 @@ -13,6 +13,7 @@

@@ -18,8 +18,8 @@ the RS-44 satellite pass and NCDXF beacons.*
 ## What this is
 
 - The real client, not a rewrite. These patches apply to `openhamclock/hamclock` at
-  [`b9db5fb`](https://github.com/openhamclock/hamclock/commit/b9db5fbe519faf84ee1350019eadb8747f1cd1e1)
-  (v4.34b99) and build its existing `_WEB_ONLY` variant with Emscripten.
+  [`e4c1b62`](https://github.com/openhamclock/hamclock/commit/e4c1b62ef545ce80326b4546e23521177238186d)
+  (`main` on 27 November 2026) and build its existing `_WEB_ONLY` variant with Emscripten.
 - The change is small: **964 lines added and 2 changed across 14 files**, in ten patches. All code
   changes are inside `#if defined(__EMSCRIPTEN__)`, plus a new `hamclock-wasm` Makefile target.
   The native `hamclock-web-800x480` build has been checked with g++ after patching.
@@ -306,7 +306,7 @@ More detail is in [docs/DESIGN.md](docs/DESIGN.md).
 hamclock-wasm/
 ├── README.md
 ├── LICENSE                     MIT, same as upstream
-├── patches/                    git format-patch series against openhamclock/hamclock@b9db5fb
+├── patches/                    git format-patch series against openhamclock/hamclock@e4c1b62
 │   ├── 0001-WiFiClient-perform-HTTP-with-the-Emscripten-Fetch-AP.patch
 │   ├── 0002-Platform-stubs-for-Emscripten-builds.patch
 │   ├── 0003-Expose-web-only-framebuffer-and-input-to-a-browser-h.patch
@@ -348,7 +348,7 @@ hamclock-wasm/
 | 0010 | `ArduinoLib/passwords.cpp` | Includes `<stdlib.h>` for `exit()` and `realloc()`, which the C++ library in Emscripten 7.0 and later no longer pulls in indirectly. The only change Emscripten 7.0.1 needs to compile HamClock |
 
 To read them as commits rather than patch files:
-`git am patches/*.patch` on a branch at `b9db5fb`.
+`git am patches/*.patch` on a branch at `e4c1b62`.
 
 ## Questions for HamClock and OHB developers
 

@@ -1,7 +1,7 @@
-From d36674eeca36ab5e27471c63364bc719b97deb91 Mon Sep 17 00:00:00 2001
+From e3ffce0166f3ad047f16619ee95c13280eeaa3e5 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 1 Nov 2026 23:41:49 -0600
-Subject: [PATCH 2/7] Platform stubs for Emscripten builds
+Subject: [PATCH 02/10] Platform stubs for Emscripten builds
 
 - WiFi::status() reports connected: there are no interfaces to enumerate.
 - WiFi::localIP() returns 0.0.0.0 without opening a probe socket.
@@ -23,10 +23,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 25 insertions(+)
 
 diff --git a/ESPHamClock/ArduinoLib/Arduino.cpp b/ESPHamClock/ArduinoLib/Arduino.cpp
-index 8aa2624..a190c6b 100644
+index 0c2cdf2..b8f283d 100644
 --- a/ESPHamClock/ArduinoLib/Arduino.cpp
 +++ b/ESPHamClock/ArduinoLib/Arduino.cpp
-@@ -740,6 +740,10 @@ int hamclock_main (int ac, char *av[])
+@@ -750,6 +750,10 @@ int hamclock_main (int ac, char *av[])
  
      #define TVUSEC(tv0,tv1) (((tv1).tv_sec-(tv0).tv_sec)*1000000 + ((tv1).tv_usec-(tv0).tv_usec))
  
@@ -64,10 +64,10 @@ index 4196dda..614c64b 100644
  	struct ifaddrs *ifp0;
  	if (getifaddrs(&ifp0) < 0) {
 diff --git a/ESPHamClock/ESPHamClock.cpp b/ESPHamClock/ESPHamClock.cpp
-index 8ee47f6..6c285d4 100644
+index 924d987..0d63d8a 100644
 --- a/ESPHamClock/ESPHamClock.cpp
 +++ b/ESPHamClock/ESPHamClock.cpp
-@@ -1546,6 +1546,11 @@ static void drawRotatingMessage(bool force)
+@@ -1547,6 +1547,11 @@ static void drawRotatingMessage(bool force)
  
          case ROTM_LIP: {
  
@@ -79,7 +79,7 @@ index 8ee47f6..6c285d4 100644
              IPAddress ip = WiFi.localIP();
              bool net_ok = ip[0] != '\0';
              if (net_ok) {
-@@ -1611,6 +1616,11 @@ static void drawRotatingMessage(bool force)
+@@ -1612,6 +1617,11 @@ static void drawRotatingMessage(bool force)
              break;
  
          case ROTM_BEIP: {
@@ -92,10 +92,10 @@ index 8ee47f6..6c285d4 100644
                  struct addrinfo hints, *res;
                  memset(&hints, 0, sizeof(hints));
 diff --git a/ESPHamClock/setup.cpp b/ESPHamClock/setup.cpp
-index 347a333..d770eee 100644
+index 0a40364..bc5c6ca 100644
 --- a/ESPHamClock/setup.cpp
 +++ b/ESPHamClock/setup.cpp
-@@ -6336,6 +6336,9 @@ bool useLocalNTPHost()
+@@ -6340,6 +6340,9 @@ bool useLocalNTPHost()
   */
  bool useOSTime()
  {

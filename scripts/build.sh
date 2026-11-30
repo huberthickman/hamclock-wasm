@@ -16,7 +16,7 @@ set -euo pipefail
 
 SIZE="${1:-800x480}"
 UPSTREAM_URL="${UPSTREAM_URL:-https://github.com/openhamclock/hamclock.git}"
-UPSTREAM_REF="${UPSTREAM_REF:-b9db5fbe519faf84ee1350019eadb8747f1cd1e1}"
+UPSTREAM_REF="${UPSTREAM_REF:-e4c1b62ef545ce80326b4546e23521177238186d}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/build/hamclock"
 OUT="$ROOT/dist/$SIZE"

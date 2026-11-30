@@ -1,7 +1,7 @@
-From 7a6283c0ce7d7d7910ef21f162bea4ddef6965f7 Mon Sep 17 00:00:00 2001
+From fb256cf5f04c9263e9837aa620b843236c696684 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 8 Nov 2026 00:27:46 -0600
-Subject: [PATCH 7/7] Fetch third-party https APIs through the page's proxy,
+Subject: [PATCH 07/10] Fetch third-party https APIs through the page's proxy,
  with curl's headers
 
 hams.at (Sat Alerts) and the Meshtastic map API (Mesh Mon) are fetched with
@@ -27,7 +27,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 95 insertions(+), 20 deletions(-)
 
 diff --git a/ESPHamClock/ArduinoLib/WiFiClient.cpp b/ESPHamClock/ArduinoLib/WiFiClient.cpp
-index 8d3b922..ef7e0e6 100644
+index eab6d93..2e4e705 100644
 --- a/ESPHamClock/ArduinoLib/WiFiClient.cpp
 +++ b/ESPHamClock/ArduinoLib/WiFiClient.cpp
 @@ -8,6 +8,7 @@
@@ -145,7 +145,7 @@ index 8d3b922..ef7e0e6 100644
      wasmReset();
  #endif
  }
-@@ -229,6 +267,7 @@ WiFiClient::WiFiClient(int fd)
+@@ -230,6 +268,7 @@ WiFiClient::WiFiClient(int fd)
  #if defined(__EMSCRIPTEN__)
      m_req = nullptr;
      m_resp = nullptr;
@@ -153,7 +153,7 @@ index 8d3b922..ef7e0e6 100644
      wasmReset();
  #endif
  }
-@@ -312,21 +351,56 @@ extern "C" bool android_connect_http(const char *cmd, int *read_fd);
+@@ -317,21 +356,56 @@ extern "C" bool vega_connect_http(const char *cmd, int *read_fd);
  bool WiFiClient::connectCommand(const char* command)
  {
  #if defined(__EMSCRIPTEN__)

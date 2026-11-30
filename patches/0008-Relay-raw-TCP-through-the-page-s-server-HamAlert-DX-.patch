@@ -1,7 +1,7 @@
-From a11287b60bec30bd1ab8011c86c76d871935dc39 Mon Sep 17 00:00:00 2001
+From a1a5e9c99206db589088ae59f6013635bf65b90b Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 21 Nov 2026 15:17:53 -0600
-Subject: [PATCH 8/8] Relay raw TCP through the page's server: HamAlert, DX
+Subject: [PATCH 08/10] Relay raw TCP through the page's server: HamAlert, DX
  clusters, APRS-IS
 
 Browsers can't open TCP connections, so the HamAlert, DX Cluster and
@@ -34,7 +34,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 272 insertions(+), 5 deletions(-)
 
 diff --git a/ESPHamClock/ArduinoLib/WiFiClient.cpp b/ESPHamClock/ArduinoLib/WiFiClient.cpp
-index ef7e0e6..50c80a2 100644
+index 2e4e705..cb43cf2 100644
 --- a/ESPHamClock/ArduinoLib/WiFiClient.cpp
 +++ b/ESPHamClock/ArduinoLib/WiFiClient.cpp
 @@ -9,7 +9,9 @@
@@ -293,7 +293,7 @@ index ef7e0e6..50c80a2 100644
      wasmReset();
  #endif
  }
-@@ -268,6 +502,8 @@ WiFiClient::WiFiClient(int fd)
+@@ -269,6 +503,8 @@ WiFiClient::WiFiClient(int fd)
      m_req = nullptr;
      m_resp = nullptr;
      m_xhdrs = nullptr;
@@ -302,7 +302,7 @@ index ef7e0e6..50c80a2 100644
      wasmReset();
  #endif
  }
-@@ -458,8 +694,9 @@ bool WiFiClient::connect(const char *host, int port)
+@@ -473,8 +709,9 @@ bool WiFiClient::connect(const char *host, int port)
      m_pipe = nullptr;
  
  #if defined(__EMSCRIPTEN__)
@@ -314,7 +314,7 @@ index ef7e0e6..50c80a2 100644
      stop();
      if (port == 80 || port == 443 || port == 8080) {
          m_isHttp = true;
-@@ -469,7 +706,10 @@ bool WiFiClient::connect(const char *host, int port)
+@@ -484,7 +721,10 @@ bool WiFiClient::connect(const char *host, int port)
          n_peek = next_peek = 0;
          return (true);
      }
@@ -326,7 +326,7 @@ index ef7e0e6..50c80a2 100644
      errno = ENOTSUP;
      return (false);
  #endif
-@@ -529,7 +769,7 @@ void WiFiClient::setNoDelay(bool on)
+@@ -544,7 +784,7 @@ void WiFiClient::setNoDelay(bool on)
  {
      // control Nagle algorithm
  #if defined(__EMSCRIPTEN__)
@@ -335,7 +335,7 @@ index ef7e0e6..50c80a2 100644
  #endif
      socklen_t flag = on;
      if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, (void *) &flag, sizeof(flag)) < 0)
-@@ -539,6 +779,13 @@ void WiFiClient::setNoDelay(bool on)
+@@ -554,6 +794,13 @@ void WiFiClient::setNoDelay(bool on)
  void WiFiClient::stop()
  {
  #if defined(__EMSCRIPTEN__)
@@ -349,7 +349,7 @@ index ef7e0e6..50c80a2 100644
      if (m_isHttp) {
          wasmReset();
          socket = -1;
-@@ -617,6 +864,8 @@ int WiFiClient::available (int pending_ms)
+@@ -635,6 +882,8 @@ int WiFiClient::available (int pending_ms)
          return (1);
  
  #if defined(__EMSCRIPTEN__)
@@ -358,7 +358,7 @@ index ef7e0e6..50c80a2 100644
      if (m_isHttp) {
          if (!m_fetched && !wasmPerform()) {
              stop();
-@@ -709,6 +958,17 @@ int WiFiClient::write (const uint8_t *buf, int n)
+@@ -727,6 +976,17 @@ int WiFiClient::write (const uint8_t *buf, int n)
          return (0);
  
  #if defined(__EMSCRIPTEN__)
@@ -376,7 +376,7 @@ index ef7e0e6..50c80a2 100644
      if (m_isHttp) {
          if (m_req_len + n + 1 > m_req_max) {
              m_req_max = (m_req_len + n + 1) * 2;
-@@ -853,7 +1113,7 @@ void WiFiClient::println (uint32_t i)
+@@ -871,7 +1131,7 @@ void WiFiClient::println (uint32_t i)
  IPAddress WiFiClient::remoteIP()
  {
  #if defined(__EMSCRIPTEN__)

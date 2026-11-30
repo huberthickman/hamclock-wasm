@@ -1,7 +1,7 @@
-From 6c295e947737418f0f4b16aea1609f5dd22b44e2 Mon Sep 17 00:00:00 2001
+From e36a007aa0e2e123ac3aabd5a84c4e8f3ae08933 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 1 Nov 2026 23:41:50 -0600
-Subject: [PATCH 3/7] Expose web-only framebuffer and input to a browser host
+Subject: [PATCH 03/10] Expose web-only framebuffer and input to a browser host
  page
 
 The _WEB_ONLY build already renders into an in-memory stage buffer for
@@ -25,7 +25,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 ESPHamClock/wasm_glue.cpp
 
 diff --git a/ESPHamClock/ArduinoLib/Adafruit_RA8875.cpp b/ESPHamClock/ArduinoLib/Adafruit_RA8875.cpp
-index 4b6c373..e6ea600 100644
+index 72de44a..ee53aba 100644
 --- a/ESPHamClock/ArduinoLib/Adafruit_RA8875.cpp
 +++ b/ESPHamClock/ArduinoLib/Adafruit_RA8875.cpp
 @@ -40,6 +40,10 @@
@@ -47,7 +47,7 @@ index 4b6c373..e6ea600 100644
  /* fork/exec /bin/sh to run command
   */
  static void ourSystem (const char *fmt, ...)
-@@ -2559,6 +2564,9 @@ void Adafruit_RA8875::fbThread ()
+@@ -2578,6 +2583,9 @@ void Adafruit_RA8875::fbThread ()
                      drawCanvas();
                      fb_dirty = false;
                      pr_draw = false;
@@ -57,7 +57,7 @@ index 4b6c373..e6ea600 100644
                  }
              pthread_mutex_unlock (&fb_lock);
  
-@@ -2590,6 +2598,15 @@ void Adafruit_RA8875::drawCanvas()
+@@ -2609,6 +2617,15 @@ void Adafruit_RA8875::drawCanvas()
          }
  }
  

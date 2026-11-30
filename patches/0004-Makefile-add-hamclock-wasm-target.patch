@@ -1,7 +1,7 @@
-From ea793ce32f8ec49939ea90287b83350b61741767 Mon Sep 17 00:00:00 2001
+From 917a5472af457a431d0f20adf47b583d81cfc02f Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 7 Nov 2026 20:53:15 -0600
-Subject: [PATCH 4/7] Makefile: add hamclock-wasm target
+Subject: [PATCH 04/10] Makefile: add hamclock-wasm target
 
   make hamclock-wasm CXX=em++ CC=emcc AR=emar RANLIB=emranlib [WASM_SIZE=1600x960]
 
@@ -26,10 +26,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 39 insertions(+), 1 deletion(-)
 
 diff --git a/ESPHamClock/Makefile b/ESPHamClock/Makefile
-index ce2dd95..608bba8 100644
+index 0af5083..150f9e6 100644
 --- a/ESPHamClock/Makefile
 +++ b/ESPHamClock/Makefile
-@@ -354,12 +354,50 @@ install:
+@@ -359,12 +359,50 @@ install:
  		&& chmod u+s $$TARGET; \
  	fi
  
