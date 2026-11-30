@@ -1,7 +1,7 @@
 From e36a007aa0e2e123ac3aabd5a84c4e8f3ae08933 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 1 Nov 2026 23:41:50 -0600
-Subject: [PATCH 03/10] Expose web-only framebuffer and input to a browser host
+Subject: [PATCH 03/12] Expose web-only framebuffer and input to a browser host
  page
 
 The _WEB_ONLY build already renders into an in-memory stage buffer for

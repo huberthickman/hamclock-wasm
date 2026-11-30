@@ -1,7 +1,7 @@
-From cf8e651e7b7d1de7b1e99442ebea8f0492e8c3ef Mon Sep 17 00:00:00 2001
+From 0ce025a80bfea1cd835be4ea41b5ced5e9b2e98e Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 29 Nov 2026 21:50:50 -0600
-Subject: [PATCH 14/14] wasm/: the page, its server and the launcher;
+Subject: [PATCH 12/12] wasm/: the page, its server and the launcher;
  hamclock-wasm-all-with-launcher
 
 The browser build needs a host page and a server that sends the headers

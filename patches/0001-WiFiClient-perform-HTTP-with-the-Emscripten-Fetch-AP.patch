@@ -1,7 +1,7 @@
 From 47fbb3a18a40e8756850629b87326638cc3db7f0 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 1 Nov 2026 23:41:49 -0600
-Subject: [PATCH 01/10] WiFiClient: perform HTTP with the Emscripten Fetch API
+Subject: [PATCH 01/12] WiFiClient: perform HTTP with the Emscripten Fetch API
  in browser builds
 
 Browsers cannot open raw TCP sockets. In __EMSCRIPTEN__ builds, connect()

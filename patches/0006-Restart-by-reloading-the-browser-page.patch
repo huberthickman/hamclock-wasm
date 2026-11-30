@@ -1,7 +1,7 @@
-From 79dc9567c5bb56a3a31dd009e3386f9bf1f549a2 Mon Sep 17 00:00:00 2001
+From 5d1d701d280515f6c61f77d5f778d2c197c7d457 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 7 Nov 2026 20:53:16 -0600
-Subject: [PATCH 06/10] Restart by reloading the browser page
+Subject: [PATCH 06/12] Restart by reloading the browser page
 
 A program can't re-exec itself in a browser, so in Emscripten builds
 doReboot() calls the new wasmRestart() instead of ESP::restart(). It raises

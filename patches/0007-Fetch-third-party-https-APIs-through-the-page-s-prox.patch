@@ -1,7 +1,7 @@
-From fb256cf5f04c9263e9837aa620b843236c696684 Mon Sep 17 00:00:00 2001
+From 60a6284b8a0d8c8d7144dfba6b9302af150af4ae Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sun, 8 Nov 2026 00:27:46 -0600
-Subject: [PATCH 07/10] Fetch third-party https APIs through the page's proxy,
+Subject: [PATCH 07/12] Fetch third-party https APIs through the page's proxy,
  with curl's headers
 
 hams.at (Sat Alerts) and the Meshtastic map API (Mesh Mon) are fetched with

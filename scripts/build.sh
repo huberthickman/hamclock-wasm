@@ -70,11 +70,11 @@ mkdir -p "$OUT"
 cp "$SRC/ESPHamClock/wasm-build/$SIZE"/* "$OUT"/
 cp "$SRC"/wasm/launcher.py "$ROOT"/dist/
 
-# the page, server and launcher come from patch 0014 (HamClock's wasm/ folder); web/ is the copy
+# the page, server and launcher come from patch 0012 (HamClock's wasm/ folder); web/ is the copy
 # edited here, so say if the two have drifted apart
 for f in index.html devserver.py launcher.py; do
     cmp -s "$ROOT/web/$f" "$SRC/wasm/$f" ||
-        echo "NOTE: web/$f differs from wasm/$f in patch 0014; the build used patch 0014's" >&2
+        echo "NOTE: web/$f differs from wasm/$f in patch 0012; the build used patch 0012's" >&2
 done
 if [ "${STRIP:-0}" = 1 ]; then
     "$WASM_OPT" --enable-threads --enable-bulk-memory --enable-mutable-globals --enable-sign-ext \

@@ -1,7 +1,7 @@
-From a1a5e9c99206db589088ae59f6013635bf65b90b Mon Sep 17 00:00:00 2001
+From 792f776ea7dcf491afbd1d4c5404209a8fb2e649 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 21 Nov 2026 15:17:53 -0600
-Subject: [PATCH 08/10] Relay raw TCP through the page's server: HamAlert, DX
+Subject: [PATCH 08/12] Relay raw TCP through the page's server: HamAlert, DX
  clusters, APRS-IS
 
 Browsers can't open TCP connections, so the HamAlert, DX Cluster and

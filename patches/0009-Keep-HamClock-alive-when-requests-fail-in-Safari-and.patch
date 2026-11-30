@@ -1,7 +1,7 @@
-From 937b4a59ea6f7de54af1f1e36749a84d487b1230 Mon Sep 17 00:00:00 2001
+From d500d776c6f8bea251dbbefc6db6829ea17e0fd6 Mon Sep 17 00:00:00 2001
 From: Hubert Hickman <hubert.hickman@gmail.com>
 Date: Sat, 21 Nov 2026 23:08:18 -0600
-Subject: [PATCH 09/10] Keep HamClock alive when requests fail in Safari and
+Subject: [PATCH 09/12] Keep HamClock alive when requests fail in Safari and
  Firefox
 
 Emscripten counts each fetch on a per-thread keepalive counter and gives
