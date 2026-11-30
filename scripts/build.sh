@@ -61,15 +61,7 @@ if [ "$(cat "$ROOT/build/.patch-sum" 2>/dev/null)" != "$BUILD_SUM" ]; then
     echo "$BUILD_SUM" > "$ROOT/build/.patch-sum"
 fi
 
-# the sub-Makefiles call plain ar/ranlib, which (on macOS) can't index wasm objects.
-# Wrapper scripts, not symlinks: emar finds its python half by its own name.
-SHIM="$ROOT/build/emshim"
-mkdir -p "$SHIM"
-printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v emar)"     > "$SHIM/ar"
-printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v emranlib)" > "$SHIM/ranlib"
-chmod +x "$SHIM/ar" "$SHIM/ranlib"
-
-PATH="$SHIM:$PATH" make -C "$SRC/ESPHamClock" -j"$JOBS" hamclock-wasm WASM_SIZE="$SIZE" \
+make -C "$SRC/ESPHamClock" -j"$JOBS" hamclock-wasm WASM_SIZE="$SIZE" \
     CXX=em++ CC=emcc AR=emar RANLIB=emranlib
 
 # collect everything servable

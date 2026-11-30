@@ -1,0 +1,71 @@
+From c42eb49c9bd5dce3d6376989fafe1d1c65ef0066 Mon Sep 17 00:00:00 2001
+From: Hubert Hickman <hubert.hickman@gmail.com>
+Date: Sun, 29 Nov 2026 21:09:00 -0600
+Subject: [PATCH 11/12] ArduinoLib, zlib-hc: use $(AR) and $(RANLIB) instead of
+ ar and ranlib
+
+Both sub-Makefiles called ar and ranlib by name, so AR and RANLIB given
+to the main Makefile had no effect on them, unlike wsServer's Makefile,
+which already uses $(AR). Cross builds need their own archiver: the
+WebAssembly build passes AR=emar RANLIB=emranlib, because the system ar
+can't index wasm objects and the link then fails.
+
+The defaults are still ar and ranlib, so native builds are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ESPHamClock/ArduinoLib/Makefile | 7 +++++--
+ ESPHamClock/zlib-hc/Makefile    | 7 +++++--
+ 2 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/ESPHamClock/ArduinoLib/Makefile b/ESPHamClock/ArduinoLib/Makefile
+index ecf5431..6c8566d 100644
+--- a/ESPHamClock/ArduinoLib/Makefile
++++ b/ESPHamClock/ArduinoLib/Makefile
+@@ -5,6 +5,9 @@
+ .PHONY: default
+ 
+ CXX = g++
++# override AR and RANLIB from the command line, eg for Emscripten's emar and emranlib
++AR ?= ar
++RANLIB ?= ranlib
+ 
+ OBJS = \
+ 	Adafruit_BME280.o \
+@@ -34,8 +37,8 @@ default:
+ 
+ libarduino.a: $(OBJS)
+ 	rm -f $@
+-	ar r $@ $(OBJS)
+-	ranlib $@
++	$(AR) r $@ $(OBJS)
++	$(RANLIB) $@
+ 
+ clean:
+ 	touch x.o x.a x.a.1
+diff --git a/ESPHamClock/zlib-hc/Makefile b/ESPHamClock/zlib-hc/Makefile
+index 8174a87..6daf1bc 100644
+--- a/ESPHamClock/zlib-hc/Makefile
++++ b/ESPHamClock/zlib-hc/Makefile
+@@ -1,4 +1,7 @@
+ CXX=g++
++# override AR and RANLIB from the command line, eg for Emscripten's emar and emranlib
++AR ?= ar
++RANLIB ?= ranlib
+ 
+ LIBOBJ =  \
+ 	adler32.o \
+@@ -12,8 +15,8 @@ LIBOBJ =  \
+ 	zutil.o
+ 
+ libzlib-hc.a: $(LIBOBJ)
+-	ar rc libzlib-hc.a $(LIBOBJ)
+-	ranlib libzlib-hc.a
++	$(AR) rc libzlib-hc.a $(LIBOBJ)
++	$(RANLIB) libzlib-hc.a
+ 
+ zpipe: zpipe.o libzlib-hc.a
+ 	$(CXX) -o zpipe zpipe.o libzlib-hc.a
+-- 
+2.43.0
+

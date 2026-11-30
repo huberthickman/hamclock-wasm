@@ -20,8 +20,9 @@ the RS-44 satellite pass and NCDXF beacons.*
 - The real client, not a rewrite. These patches apply to `openhamclock/hamclock` at
   [`e4c1b62`](https://github.com/openhamclock/hamclock/commit/e4c1b62ef545ce80326b4546e23521177238186d)
   (`main` on 27 November 2026) and build its existing `_WEB_ONLY` variant with Emscripten.
-- The change is small: **964 lines added and 2 changed across 14 files**, in ten patches. All code
-  changes are inside `#if defined(__EMSCRIPTEN__)`, plus a new `hamclock-wasm` Makefile target.
+- The change is small: **978 lines added and 6 changed across 16 files**, in twelve patches. All code
+  changes are inside `#if defined(__EMSCRIPTEN__)`, plus Makefile changes: a new `hamclock-wasm`
+  target, and `$(AR)`/`$(RANLIB)` in two sub-Makefiles (native builds still use `ar` and `ranlib`).
   The native `hamclock-web-800x480` build has been checked with g++ after patching.
 - The backend protocol is unchanged. The client still sends its usual
   `GET /ham/HamClock/... HTTP/1.0` requests. They just travel as browser requests instead of over
@@ -316,7 +317,9 @@ hamclock-wasm/
 │   ├── 0007-Fetch-third-party-https-APIs-through-the-page-s-prox.patch
 │   ├── 0008-Relay-raw-TCP-through-the-page-s-server-HamAlert-DX-.patch
 │   ├── 0009-Keep-HamClock-alive-when-requests-fail-in-Safari-and.patch
-│   └── 0010-passwords.cpp-include-stdlib.h-for-exit-and-realloc.patch
+│   ├── 0010-passwords.cpp-include-stdlib.h-for-exit-and-realloc.patch
+│   ├── 0011-ArduinoLib-zlib-hc-use-AR-and-RANLIB-instead-of-ar-a.patch
+│   └── 0012-Makefile-list-hamclock-wasm-in-make-help.patch
 ├── web/
 │   ├── index.html              host page: canvas, input, links, storage, configuration
 │   ├── devserver.py            local server: COOP/COEP headers, /ohb and /xhttp proxies, /tcp relay,
@@ -346,6 +349,8 @@ hamclock-wasm/
 | 0008 | `ArduinoLib/WiFiClient.{h,cpp}` | Other TCP ports go through the page's `/tcp/` relay: connect, send, and one long-polling thread for everything that arrives; a dropped relay ends the connections as EOF would |
 | 0009 | `ArduinoLib/WiFiClient.cpp` | Keeps HamClock from aborting in Safari and Firefox when requests fail, as they all do while `devserver.py` is stopped (an Emscripten keepalive-counter quirk; see DESIGN.md) |
 | 0010 | `ArduinoLib/passwords.cpp` | Includes `<stdlib.h>` for `exit()` and `realloc()`, which the C++ library in Emscripten 7.0 and later no longer pulls in indirectly. The only change Emscripten 7.0.1 needs to compile HamClock |
+| 0011 | `ArduinoLib/Makefile`, `zlib-hc/Makefile` | Use `$(AR)` and `$(RANLIB)` (default `ar` and `ranlib`) so `AR=emar RANLIB=emranlib` reaches the sub-libraries; the system `ar` can't index wasm objects |
+| 0012 | `Makefile` | Lists `hamclock-wasm` and `WASM_SIZE` in `make help`, and corrects the target's comment about its output files |
 
 To read them as commits rather than patch files:
 `git am patches/*.patch` on a branch at `e4c1b62`.
