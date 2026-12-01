@@ -1,0 +1,138 @@
+From 9b819ae2b2c567c78343cbaf95a3364db999b5e7 Mon Sep 17 00:00:00 2001
+From: Hubert Hickman <hubert.hickman@gmail.com>
+Date: Mon, 30 Nov 2026 20:01:09 -0600
+Subject: [PATCH] wasm: build into wasm/build/, like android/ and vega/
+
+The browser build wrote to ESPHamClock/wasm-build/<size>/. Following
+review, it now writes to wasm/build/<size>/, the way android/ and vega/
+build into a build/ folder of their own and ignore it in their own
+.gitignore. Nothing under it belongs in the repository.
+
+- The make targets still run from ESPHamClock/, like the native ones,
+  and write to ../wasm/build/. Each size still gets index.html and
+  devserver.py; hamclock-wasm-all-with-launcher still adds launcher.py, so
+  wasm/build/ can be copied elsewhere as it is.
+- The object files stay in ESPHamClock/ with the native ones, and so does
+  .wasm-size, which records what they were built for.
+- wasm/.gitignore ignores build/ and Python's __pycache__/; the root
+  .gitignore keeps only ESPHamClock/.wasm-size.
+- The launcher looks in build/ next to itself, so python3 wasm/launcher.py
+  finds the builds.
+- make help, the Makefile comments and wasm/README.md say where builds go.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .gitignore           |  3 +--
+ ESPHamClock/Makefile | 17 ++++++++++-------
+ wasm/.gitignore      |  3 +++
+ wasm/README.md       |  8 +++++---
+ wasm/launcher.py     |  6 +++---
+ 5 files changed, 22 insertions(+), 15 deletions(-)
+ create mode 100644 wasm/.gitignore
+
+diff --git a/.gitignore b/.gitignore
+index 216ed7d..9d490cb 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -15,6 +15,5 @@ tmp/
+ # Local editor settings
+ .vscode/
+ 
+-# browser (WebAssembly) build output
+-ESPHamClock/wasm-build/
++# browser (WebAssembly) build: what the object files were built for (output is in wasm/build/)
+ ESPHamClock/.wasm-size
+diff --git a/ESPHamClock/Makefile b/ESPHamClock/Makefile
+index bd50a72..36e6e8f 100644
+--- a/ESPHamClock/Makefile
++++ b/ESPHamClock/Makefile
+@@ -233,8 +233,9 @@ help:
+ 	@printf "    hamclock-wasm-2400x1440   web browser (WebAssembly), larger yet\n"
+ 	@printf "    hamclock-wasm-3200x1920   web browser (WebAssembly), huge\n"
+ 	@printf "    hamclock-wasm-all-with-launcher\n"
+-	@printf "                              all four browser sizes, stripped, with ../wasm/launcher.py\n"
+-	@printf "                              (these need Emscripten: source emsdk_env.sh first)\n"
++	@printf "                              all four browser sizes, stripped, with the launcher\n"
++	@printf "                              (these need Emscripten: source emsdk_env.sh first;\n"
++	@printf "                               they build into ../wasm/build/)\n"
+ 	@printf "\n";
+ 	@printf "Optional command line variables which may be set before the desired target:\n"
+ 	@printf "    FB_DEPTH=16 or 32         - Specify a given frame buffer pixel size (default is 32 on all but fb0)\n"
+@@ -371,10 +372,12 @@ install:
+ #   make hamclock-wasm-800x480   (AKA hamclock-wasm), hamclock-wasm-1600x960, -2400x1440, -3200x1920
+ # They need Emscripten (https://emscripten.org): run "source <emsdk>/emsdk_env.sh" first. These
+ # targets then use em++, emcc, emar and emranlib by themselves, here and in the supporting libs.
+-# Output is wasm-build/<size>/: hamclock.js and hamclock.wasm, plus the page (index.html) and the
+-# server that runs it (devserver.py) from ../wasm/. Run "python3 wasm-build/<size>/devserver.py"
+-# and open http://localhost:8000/. hamclock-wasm-all-with-launcher builds all four sizes in turn,
+-# strips their debug info (about 9 MB down to 2), and adds ../wasm/launcher.py to wasm-build/.
++# Output is ../wasm/build/<size>/, like android/ and vega/ build into their own build/ folders:
++# hamclock.js and hamclock.wasm, plus the page (index.html) and the server that runs it
++# (devserver.py) from ../wasm/. Run "python3 ../wasm/build/<size>/devserver.py" and open
++# http://localhost:8000/. hamclock-wasm-all-with-launcher builds all four sizes in turn, strips
++# their debug info (about 9 MB down to 2), and adds launcher.py to ../wasm/build/. The object files
++# stay here with the native ones.
+ # Only one size can be built at a time: all sizes share the object files, so building a different
+ # size, or with a different compiler, cleans first.
+ # PROXY_TO_PTHREAD runs all of HamClock in a Web Worker so its blocking network reads work.
+@@ -382,7 +385,7 @@ install:
+ # needed because HamClock keeps its own in ~/.hamclock.
+ WASM_SIZES = 800x480 1600x960 2400x1440 3200x1920
+ WASM_TARGETS = $(addprefix hamclock-wasm-,$(WASM_SIZES))
+-WASM_OUT = wasm-build
++WASM_OUT = ../wasm/build
+ WASM_LDFLAGS = -sPROXY_TO_PTHREAD -sPTHREAD_POOL_SIZE=16 -sALLOW_MEMORY_GROWTH=1 \
+ 	-sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sDEFAULT_PTHREAD_STACK_SIZE=2097152 \
+ 	-sEXIT_RUNTIME=0 -sINVOKE_RUN=0 -lidbfs.js -sFETCH -sFETCH_SUPPORT_INDEXEDDB=0 \
+diff --git a/wasm/.gitignore b/wasm/.gitignore
+new file mode 100644
+index 0000000..d7019c3
+--- /dev/null
++++ b/wasm/.gitignore
+@@ -0,0 +1,3 @@
++# build output (make hamclock-wasm-<size> in ESPHamClock/)
++build/
++__pycache__/
+diff --git a/wasm/README.md b/wasm/README.md
+index be93d8c..81f4497 100644
+--- a/wasm/README.md
++++ b/wasm/README.md
+@@ -19,13 +19,15 @@ make hamclock-wasm-800x480                 # or -1600x960, -2400x1440, -3200x192
+ make hamclock-wasm-all-with-launcher       # all four sizes, stripped, plus launcher.py
+ ```
+ 
+-Each size goes to `ESPHamClock/wasm-build/<size>/` with `index.html` and `devserver.py`. Building a
+-different size cleans first, because all sizes share the object files.
++Each size goes to `wasm/build/<size>/` with `index.html` and `devserver.py`; the all-sizes target
++also puts `launcher.py` there, so `wasm/build/` can be copied elsewhere as it is. `build/` is
++ignored by git. Building a different size cleans first, because all sizes share the object files in
++`ESPHamClock/`.
+ 
+ ## Run
+ 
+ ```sh
+-python3 ESPHamClock/wasm-build/800x480/devserver.py      # then open http://localhost:8000/
++python3 wasm/build/800x480/devserver.py                  # then open http://localhost:8000/
+ python3 wasm/launcher.py                                  # or use the launcher (Windows: py)
+ ```
+ 
+diff --git a/wasm/launcher.py b/wasm/launcher.py
+index af54f2c..2fbecc4 100755
+--- a/wasm/launcher.py
++++ b/wasm/launcher.py
+@@ -47,9 +47,9 @@ PROBLEM_LINE = re.compile(r'refused|failed|error|Traceback|Can not listen|Is ano
+ 
+ def find_builds():
+     """{size: folder} for each size folder next to this launcher, or where builds go in a source
+-    tree: dist/ in hamclock-wasm, ESPHamClock/wasm-build/ in HamClock's own repository"""
+-    for base in (HERE, os.path.join(HERE, 'dist'), os.path.join(HERE, '..', 'dist'),
+-                 os.path.join(HERE, '..', 'ESPHamClock', 'wasm-build')):
++    tree: build/ in HamClock's wasm/ folder, dist/ in hamclock-wasm"""
++    for base in (HERE, os.path.join(HERE, 'build'), os.path.join(HERE, 'dist'),
++                 os.path.join(HERE, '..', 'dist')):
+         found = {s: os.path.join(base, s) for s in SIZES
+                  if os.path.isfile(os.path.join(base, s, 'hamclock.wasm'))
+                  and os.path.isfile(os.path.join(base, s, 'devserver.py'))}
+-- 
+2.43.0
+

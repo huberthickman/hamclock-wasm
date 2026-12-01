@@ -67,7 +67,7 @@ make -C "$SRC/ESPHamClock" -j"$JOBS" "hamclock-wasm-$SIZE"
 # collect everything servable
 rm -rf "$OUT"
 mkdir -p "$OUT"
-cp "$SRC/ESPHamClock/wasm-build/$SIZE"/* "$OUT"/
+cp "$SRC/wasm/build/$SIZE"/* "$OUT"/
 cp "$SRC"/wasm/launcher.py "$ROOT"/dist/
 
 # the page, server and launcher come from patch 0012 (HamClock's wasm/ folder); web/ is the copy
