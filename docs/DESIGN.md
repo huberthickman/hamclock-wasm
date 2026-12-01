@@ -124,7 +124,7 @@ connection but never answers holds that HamClock thread until the browser itself
 ## Display (patch 0003)
 
 `_WEB_ONLY`'s `fbThread` checks every 50 ms (`REFRESH_US`) and copies the drawing canvas into
-`fb_stage` whenever something changed. `wasm_glue.cpp` exports the address and geometry of `fb_stage`,
+`fb_stage` whenever something changed. `wasm_glue.cpp` (in HamClock's `wasm/` folder) exports the address and geometry of `fb_stage`,
 plus `wasm_frames`, a counter `fbThread` bumps after each copy.
 
 The page polls it in `requestAnimationFrame`, at most every 100 ms. When the counter has changed

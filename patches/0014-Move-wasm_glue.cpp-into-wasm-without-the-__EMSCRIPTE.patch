@@ -1,0 +1,96 @@
+From 096b2aa25f9e500b3fe89b01c409e88e15f353c6 Mon Sep 17 00:00:00 2001
+From: Hubert Hickman <hubert.hickman@gmail.com>
+Date: Mon, 30 Nov 2026 20:44:44 -0600
+Subject: [PATCH] Move wasm_glue.cpp into wasm/, without the __EMSCRIPTEN__
+ guard
+
+Following review: the browser build's own C++, the entry points the page
+calls, now lives in wasm/ with the rest of the browser build, the way
+android/ keeps hamclock_jni.cpp and vega/ keeps its engine host code in
+their own folders.
+
+Only the hamclock-wasm targets compile it, so the __EMSCRIPTEN__ guard
+around the whole file is gone. That guard was also what kept Android's
+build working: its CMake compiles every ESPHamClock/*.cpp, so it compiled
+this file too. Out of ESPHamClock/, Android no longer sees it at all.
+
+The Makefile compiles ../wasm/wasm_glue.cpp with the usual flags (HamClock.h
+is found through -I.), and wasm_glue.o stays in ESPHamClock/ with the other
+objects. wasm/README.md lists the file. The other browser changes are edits
+inside shared files and stay where they are.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ESPHamClock/Makefile                | 7 ++++++-
+ wasm/README.md                      | 1 +
+ {ESPHamClock => wasm}/wasm_glue.cpp | 7 +++----
+ 3 files changed, 10 insertions(+), 5 deletions(-)
+ rename {ESPHamClock => wasm}/wasm_glue.cpp (96%)
+
+diff --git a/ESPHamClock/Makefile b/ESPHamClock/Makefile
+index 36e6e8f..6df468a 100644
+--- a/ESPHamClock/Makefile
++++ b/ESPHamClock/Makefile
+@@ -377,7 +377,8 @@ install:
+ # (devserver.py) from ../wasm/. Run "python3 ../wasm/build/<size>/devserver.py" and open
+ # http://localhost:8000/. hamclock-wasm-all-with-launcher builds all four sizes in turn, strips
+ # their debug info (about 9 MB down to 2), and adds launcher.py to ../wasm/build/. The object files
+-# stay here with the native ones.
++# stay here with the native ones, including wasm_glue.o from ../wasm/wasm_glue.cpp, the entry points
++# the page calls (the way android/ and vega/ keep their own glue code).
+ # Only one size can be built at a time: all sizes share the object files, so building a different
+ # size, or with a different compiler, cleans first.
+ # PROXY_TO_PTHREAD runs all of HamClock in a Web Worker so its blocking network reads work.
+@@ -451,6 +452,10 @@ WASM_OPT_FLAGS = --enable-threads --enable-bulk-memory --enable-mutable-globals
+ 	--strip-debug -O2
+ 
+ .PHONY: hamclock-wasm $(WASM_TARGETS) hamclock-wasm-all-with-launcher
++
++# the browser glue lives with the rest of the browser build; HamClock.h is found through -I.
++wasm_glue.o: ../wasm/wasm_glue.cpp
++	$(COMPILE.cpp) $(OUTPUT_OPTION) $<
+ hamclock-wasm: hamclock-wasm-800x480
+ 
+ $(WASM_TARGETS): CXXFLAGS+=$(WASM_DEFINES)
+diff --git a/wasm/README.md b/wasm/README.md
+index 81f4497..05a28d6 100644
+--- a/wasm/README.md
++++ b/wasm/README.md
+@@ -7,6 +7,7 @@ canvas on a web page. This folder holds the parts that aren't C++:
+ |---|---|
+ | `index.html` | The page: canvas, mouse and keyboard, links, saved settings, status notices |
+ | `devserver.py` | A small local server (Python standard library only): the headers browsers need for HamClock's threads, a proxy to the backend, and a relay for the TCP connections browsers can't make (HamAlert, DX clusters, APRS-IS) |
++| `wasm_glue.cpp` | The C++ entry points the page calls: the framebuffer, a lock-free input queue drained by an input thread, links going out, and restart requests. Built by the `hamclock-wasm` targets only |
+ | `launcher.py` | An optional window (Python with tkinter) to choose a size and a backend, start and stop HamClock, and see its output |
+ 
+ ## Build
+diff --git a/ESPHamClock/wasm_glue.cpp b/wasm/wasm_glue.cpp
+similarity index 96%
+rename from ESPHamClock/wasm_glue.cpp
+rename to wasm/wasm_glue.cpp
+index 7ec64f3..03be9e2 100644
+--- a/ESPHamClock/wasm_glue.cpp
++++ b/wasm/wasm_glue.cpp
+@@ -16,10 +16,11 @@
+  * Restarts: a program can't re-exec itself in a browser, so doReboot() calls wasmRestart(), which
+  * raises restart_req; the page saves ~/.hamclock to IndexedDB and reloads itself, passing -K/-0 on
+  * to the next start (see index.html).
++ *
++ * Only the hamclock-wasm targets compile this file (see ESPHamClock/Makefile), so it needs no
++ * __EMSCRIPTEN__ guard. HamClock.h comes from ESPHamClock/, which is on the include path there.
+  */
+ 
+-#if defined(__EMSCRIPTEN__)
+-
+ #include <atomic>
+ #include <emscripten.h>
+ #include "HamClock.h"
+@@ -160,5 +161,3 @@ EMSCRIPTEN_KEEPALIVE int hc_restart_req (void)
+ }
+ 
+ } // extern "C"
+-
+-#endif // __EMSCRIPTEN__
+-- 
+2.43.0
+
