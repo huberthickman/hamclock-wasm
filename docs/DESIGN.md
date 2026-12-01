@@ -198,7 +198,7 @@ directly; the same taps fired with no user activation showed the bar, and its Op
 the right URL; and a cross-origin page with no COEP headers loaded in the overlay while the page
 stayed cross-origin isolated.
 
-## Restarts (patch 0006)
+## Restarts (patches 0006 and 0015)
 
 Natively, `doReboot()` calls `ESP::restart()`, which re-executes HamClock with the same arguments,
 adding `-K` (skip the startup countdown) and/or `-0` (restore default settings) when asked. A
@@ -207,10 +207,19 @@ page frozen on its last frame. HamClock restarts itself in several places that s
 the browser build: restoring a saved configuration, "Reset to default configuration", and the
 fatal-error screen's restart button.
 
-So in the browser build, `doReboot()` calls `wasmRestart()` in `wasm_glue.cpp`, which:
+`ESP::restart()` has a generic way out for hosts that run HamClock inside their own process, which
+Vega uses: if `hamclock_restart_hook` is set, it hands the hook the next run's arguments instead of
+calling `execvp()`. The browser build uses the same hook (patch 0015; patch 0006 first added a
+browser branch to `doReboot()` instead, which a reviewer suggested replacing). `wasm_glue.cpp`
+installs the hook before HamClock starts, so `doReboot()` stays as it is everywhere else. When
+`ESP::restart()` calls it, the hook:
 
-1. raises `restart_req` (atomic), with bits for `-K` and `-0`;
-2. waits forever, like `ESP::restart()`, which never returns either.
+1. looks for `-K` and `-0` in the arguments, which `ESP::restart()` has already added or removed
+   as asked (and `-u` dropped);
+2. raises `restart_req` (atomic), with bits for `-K` and `-0`;
+3. waits forever, since the hook must not return.
+
+Only `-K` and `-0` are carried over: the page supplies HamClock's other arguments on every start.
 
 The page checks `hc_restart_req()` every 100 ms. When it's set, the page:
 

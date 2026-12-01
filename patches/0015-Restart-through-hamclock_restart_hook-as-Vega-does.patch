@@ -1,0 +1,131 @@
+From 8e49c94acf884a2dba7609e828cda7870dc80b6f Mon Sep 17 00:00:00 2001
+From: Hubert Hickman <hubert.hickman@gmail.com>
+Date: Mon, 30 Nov 2026 21:33:53 -0600
+Subject: [PATCH] Restart through hamclock_restart_hook, as Vega does
+
+Following review: the browser build no longer adds its own branch to
+doReboot(). It goes through ESP::restart() like other builds, and
+wasm_glue.cpp installs hamclock_restart_hook, the generic hook ESP.cpp
+offers hosts that run HamClock in their own process, which Vega uses.
+
+ESP::restart() works out the next run's arguments as for any restart
+(-K and -0 as asked, -u dropped) and hands them to the hook. The hook
+notes -K and -0, raises the same restart request the page already
+watches, and waits for the page to save ~/.hamclock and reload; it never
+returns. The page still supplies HamClock's other arguments.
+
+doReboot() and HamClock.h are back to upstream's for restarts:
+wasmRestart() is gone. index.html is unchanged apart from a comment.
+
+Checked: Configurations > "Reset to default configuration" restarts
+through the hook with -K -0, the page reloads, and HamClock starts again
+with -K -0 and its defaults restored; all four sizes build and boot; the
+native build compiles.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ESPHamClock/ESPHamClock.cpp |  5 +----
+ ESPHamClock/HamClock.h      |  1 -
+ wasm/index.html             |  2 +-
+ wasm/wasm_glue.cpp          | 28 ++++++++++++++++++++++------
+ 4 files changed, 24 insertions(+), 12 deletions(-)
+
+diff --git a/ESPHamClock/ESPHamClock.cpp b/ESPHamClock/ESPHamClock.cpp
+index bb2250d..0d63d8a 100644
+--- a/ESPHamClock/ESPHamClock.cpp
++++ b/ESPHamClock/ESPHamClock.cpp
+@@ -2847,10 +2847,7 @@ static void runShutdownMenu(void)
+ void doReboot(bool minus_K, bool minus_0)
+ {
+     defaultState();
+-#if defined(__EMSCRIPTEN__)
+-    // browser: a program can't re-exec itself, but the page can reload -- see wasm_glue.cpp
+-    wasmRestart (minus_K, minus_0);
+-#elif defined(_IS_ANDROID)
++#if defined(_IS_ANDROID)
+     android_request_restart(minus_K);
+     for(;;);
+ #else
+diff --git a/ESPHamClock/HamClock.h b/ESPHamClock/HamClock.h
+index ffc62c9..a4b681b 100644
+--- a/ESPHamClock/HamClock.h
++++ b/ESPHamClock/HamClock.h
+@@ -2058,7 +2058,6 @@ extern void openLiveWebURL (const char *url);
+ extern void openLiveWebURLEmbedded (const char *url);
+ #if defined(__EMSCRIPTEN__)
+ extern bool takeLiveWebURL (char *buf, size_t buf_len);
+-extern void wasmRestart (bool minus_K, bool minus_0);
+ #endif
+ extern void requestLiveWebPaste (void);
+ extern bool isLiveWebTouch (void);
+diff --git a/wasm/index.html b/wasm/index.html
+index 5848f44..d5f7f89 100644
+--- a/wasm/index.html
++++ b/wasm/index.html
+@@ -224,7 +224,7 @@ canvas.addEventListener('keydown', (e) => {
+   e.preventDefault();
+ });
+ 
+-// restart: doReboot() raised hc_restart_req (see wasm_glue.cpp). Save ~/.hamclock first: HamClock
++// restart: HamClock's restart hook raised hc_restart_req (see wasm_glue.cpp). Save ~/.hamclock first: HamClock
+ // may have just written new settings, eg after restoring a saved configuration.
+ const RESTART_K = 2, RESTART_0 = 4;
+ let restarting = false;
+diff --git a/wasm/wasm_glue.cpp b/wasm/wasm_glue.cpp
+index 03be9e2..46febdc 100644
+--- a/wasm/wasm_glue.cpp
++++ b/wasm/wasm_glue.cpp
+@@ -13,9 +13,11 @@
+  * Web touch, the input thread moves it into url_slot, and the page takes it with hc_url_take() /
+  * hc_url_done(), again with atomics only.
+  *
+- * Restarts: a program can't re-exec itself in a browser, so doReboot() calls wasmRestart(), which
+- * raises restart_req; the page saves ~/.hamclock to IndexedDB and reloads itself, passing -K/-0 on
+- * to the next start (see index.html).
++ * Restarts: a program can't re-exec itself in a browser, so this installs hamclock_restart_hook,
++ * the generic hook ESP::restart() offers hosts that run HamClock in their own process (as Vega
++ * does). ESP::restart() works out the new arguments as for any restart; the hook notes -K and -0
++ * in them and raises restart_req; the page saves ~/.hamclock to IndexedDB and reloads itself,
++ * passing -K/-0 on to the next start (see index.html). The page supplies the other arguments.
+  *
+  * Only the hamclock-wasm targets compile this file (see ESPHamClock/Makefile), so it needs no
+  * __EMSCRIPTEN__ guard. HamClock.h comes from ESPHamClock/, which is on the include path there.
+@@ -66,11 +68,20 @@ static void dispatch (const HCEvent &e)
+ #define RESTART_0   4                           // restore default settings (-0)
+ static std::atomic<int> restart_req;
+ 
+-/* ask the page to restart HamClock by reloading itself, carrying -K/-0 as ESP::restart() would.
+- * never returns, like ESP::restart(): this thread just waits for the page to go away.
++/* hamclock_restart_hook: ESP::restart() calls this with the arguments for the next run instead of
++ * execvp(). Ask the page to restart HamClock by reloading itself, carrying over -K and -0 (the
++ * page passes both, when wanted, as separate arguments, and ESP::restart() keeps or adds them that
++ * way). Never returns, as the hook must not: this thread just waits for the page to go away.
+  */
+-void wasmRestart (bool minus_K, bool minus_0)
++static void restartHook (char *argv[])
+ {
++    bool minus_K = false, minus_0 = false;
++    for (int i = 1; argv[i] != NULL; i++) {
++        if (strcmp (argv[i], "-K") == 0)
++            minus_K = true;
++        else if (strcmp (argv[i], "-0") == 0)
++            minus_0 = true;
++    }
+     Serial.printf ("Restart: asking the page to reload%s%s\n", minus_K ? " with -K" : "",
+                                                                 minus_0 ? " with -0" : "");
+     restart_req.store (RESTART_REQ | (minus_K ? RESTART_K : 0) | (minus_0 ? RESTART_0 : 0),
+@@ -79,6 +90,11 @@ void wasmRestart (bool minus_K, bool minus_0)
+         usleep (1000000);
+ }
+ 
++// install the hook before HamClock starts (it is a plain pointer, so it's set before main() runs)
++static struct InstallRestartHook {
++    InstallRestartHook() { hamclock_restart_hook = restartHook; }
++} install_restart_hook;
++
+ // one staged url for the page, as "open URL" or "embed URL"; url_ready says url_slot is full
+ static char url_slot[2048];
+ static std::atomic<int> url_ready;
+-- 
+2.43.0
+

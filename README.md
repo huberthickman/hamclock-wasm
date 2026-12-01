@@ -20,9 +20,9 @@ the RS-44 satellite pass and NCDXF beacons.*
 - The real client, not a rewrite. These patches apply to `openhamclock/hamclock` at
   [`e4c1b62`](https://github.com/openhamclock/hamclock/commit/e4c1b62ef545ce80326b4546e23521177238186d)
   (`main` on 27 November 2026) and build its existing `_WEB_ONLY` variant with Emscripten.
-- The change is small, in fourteen patches: **894 lines added and 9 changed across 16 files** of
+- The change is small, in fifteen patches: **889 lines added and 8 changed across 16 files** of
   HamClock's code and Makefiles, plus a new top-level `wasm/` folder (the browser glue
-  `wasm_glue.cpp`, the page, `devserver.py`, the launcher, a README and a `.gitignore`; 1,629 lines
+  `wasm_glue.cpp`, the page, `devserver.py`, the launcher, a README and a `.gitignore`; 1,645 lines
   in 7 files). All changes to shared code are inside `#if defined(__EMSCRIPTEN__)`;
   `wasm_glue.cpp` needs no guard, since only the browser build compiles it. The Makefile gains `hamclock-wasm-<size>` targets and
   `hamclock-wasm-all-with-launcher`, and two sub-Makefiles use `$(AR)`/`$(RANLIB)` (native builds
@@ -326,7 +326,8 @@ hamclock-wasm/
 │   ├── 0011-ArduinoLib-zlib-hc-use-AR-and-RANLIB-instead-of-ar-a.patch
 │   ├── 0012-wasm-the-page-its-server-and-the-launcher-hamclock-w.patch
 │   ├── 0013-wasm-build-into-wasm-build-like-android-and-vega.patch
-│   └── 0014-Move-wasm_glue.cpp-into-wasm-without-the-__EMSCRIPTE.patch
+│   ├── 0014-Move-wasm_glue.cpp-into-wasm-without-the-__EMSCRIPTE.patch
+│   └── 0015-Restart-through-hamclock_restart_hook-as-Vega-does.patch
 ├── web/
 │   ├── index.html              host page: canvas, input, links, storage, configuration
 │   ├── devserver.py            local server: COOP/COEP headers, /ohb and /xhttp proxies, /tcp relay,
@@ -360,6 +361,7 @@ hamclock-wasm/
 | 0012 | new `wasm/`, `Makefile` | `wasm/` with `index.html`, `devserver.py`, `launcher.py` and a README. Each size's output gets the page and server, so it runs as built. `hamclock-wasm-all-with-launcher` builds all four sizes in turn, strips them with `wasm-opt`, and adds the launcher |
 | 0013 | `Makefile`, `.gitignore`, `wasm/` | Output in `wasm/build/<size>/` with its own `wasm/.gitignore` (also ignoring `__pycache__/`), as `android/` and `vega/` do, after review; object files stay in `ESPHamClock/`. The launcher looks in `build/` next to itself |
 | 0014 | `wasm_glue.cpp` → `wasm/`, `Makefile` | After review: `wasm_glue.cpp` moves to `wasm/`, as Android and Vega keep their glue in their own folders, without its `__EMSCRIPTEN__` guard (only the browser build compiles it; Android's CMake globbed `ESPHamClock/*.cpp` and picked it up). The Makefile compiles it from there; `wasm_glue.o` stays in `ESPHamClock/` |
+| 0015 | `ESPHamClock.cpp`, `HamClock.h`, `wasm/wasm_glue.cpp` | After review: restarts go through `ESP::restart()` and the generic `hamclock_restart_hook`, as Vega's do. `wasm_glue.cpp` installs the hook, which carries `-K`/`-0` across the page reload; 0006's branch in `doReboot()` and `wasmRestart()` are gone |
 
 To read them as commits rather than patch files:
 `git am patches/*.patch` on a branch at `e4c1b62`.
